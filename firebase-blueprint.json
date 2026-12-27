@@ -267,7 +267,7 @@
         },
         "paymentMethod": {
           "type": "string",
-          "enum": ["UPI", "Card", "COD"]
+          "enum": ["UPI", "Card", "NetBanking", "Wallet", "COD"]
         },
         "stage": {
           "type": "integer",
@@ -557,9 +557,11 @@
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "orderCode": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "resolutionType": { "type": "string", "enum": ["Replacement", "Refund"] },
         "reason": { "type": "string", "enum": ["Damaged Plant", "Wrong Item", "Delayed Delivery", "Changed Mind", "Other"] },
         "details": { "type": "string", "maxLength": 500 },
-        "status": { "type": "string", "enum": ["Requested", "Approved", "Refunded", "Rejected"] },
+        "photoUrl": { "type": "string", "maxLength": 300, "pattern": "^(|/uploads/[a-zA-Z0-9_\\-]+\\.(png|jpg|webp)|https://.*)$" },
+        "status": { "type": "string", "enum": ["Requested", "Approved", "Replaced", "Refunded", "Rejected"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -589,6 +591,7 @@
         "city": { "type": "string", "minLength": 1, "maxLength": 60 },
         "rating": { "type": "integer", "description": "1 to 5 stars." },
         "comment": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "photoUrl": { "type": "string", "maxLength": 300, "pattern": "^(|/uploads/[a-zA-Z0-9_\\-]+\\.(png|jpg|webp)|https://.*)$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

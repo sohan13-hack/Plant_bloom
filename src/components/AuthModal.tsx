@@ -11,12 +11,13 @@ import {
   KeyRound,
   MailCheck,
   RefreshCw,
+  Smartphone,
   Sprout,
 } from 'lucide-react';
 import { useFirebase } from './FirebaseProvider';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
-type AuthTab = 'login' | 'signup' | 'reset';
+export type AuthTab = 'login' | 'signup' | 'phone' | 'reset';
 
 interface AuthModalProps {
   open: boolean;
@@ -37,6 +38,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
+    sendPhoneOtp,
+    verifyPhoneOtp,
     sendPasswordReset,
     resendVerificationEmail,
     refreshAuthUser,
@@ -46,6 +49,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [phoneDigits, setPhoneDigits] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -55,15 +61,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setTab(initialTab);
       setError(null);
       setInfo(null);
+      setOtpSent(false);
+      setOtpCode('');
     }
   }, [open, initialTab]);
 
-  const needsVerification = Boolean(firebaseUser && !firebaseUser.emailVerified);
+  const needsVerification = Boolean(
+    firebaseUser && firebaseUser.email && !firebaseUser.emailVerified,
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
+
+    if (tab === 'phone') {
+      if (!otpSent) {
+        const res = await sendPhoneOtp(phoneDigits, 'pb-phone-recaptcha');
+        if (!res.ok) {
+          setError(res.error || 'Could not send OTP right now.');
+          return;
+        }
+        setOtpSent(true);
+        setInfo(`6-digit OTP sent to +91 ${phoneDigits.replace(/\D/g, '').slice(-10)}.`);
+        return;
+      }
+      const res = await verifyPhoneOtp(otpCode);
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
+      if (res.user) {
+        onSuccess?.('Signed in with mobile OTP!');
+        onClose();
+      }
+      return;
+    }
 
     if (tab === 'login') {
       const res = await signInWithEmail(email, password);
@@ -143,7 +176,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       ? 'Sign in to Planet Bloom'
       : tab === 'signup'
         ? 'Create Your Account'
-        : 'Reset Password';
+        : tab === 'phone'
+          ? 'Sign in with Mobile OTP'
+          : 'Reset Password';
 
   return (
     <Dialog
@@ -152,7 +187,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (!next) onClose();
       }}
       purpose="form"
-      width="min(460px, calc(100vw - 24px))"
+      width="min(460px, calc(100vw - 20px))"
+      maxHeight="90dvh"
       padding={0}
       aria-label={modalTitle}
     >
@@ -170,7 +206,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         hasDivider
       />
 
-      <div className="p-5 sm:p-6 space-y-4">
+      <div className="p-5 sm:p-6 space-y-4 overflow-y-auto max-h-[75dvh]">
         {needsVerification ? (
           <div className="space-y-4 text-center">
             <div className="mx-auto w-12 h-12 rounded-2xl bg-[var(--color-background-yellow)] border border-[var(--color-border-yellow)] flex items-center justify-center text-[var(--color-text-warning)]">
@@ -221,12 +257,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 setTab(val as AuthTab);
                 setError(null);
                 setInfo(null);
+                setOtpSent(false);
               }}
               layout="fill"
               hasDivider
             >
               <Tab value="login" label="Sign In" />
               <Tab value="signup" label="Sign Up" />
+              <Tab value="phone" label="OTP" />
               <Tab value="reset" label="Reset" />
             </TabList>
 
@@ -237,62 +275,90 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               onClick={handleGoogle}
             />
 
-            <Divider label="or with email" />
+            <Divider label={tab === 'phone' ? 'or verify via +91 SMS' : 'or with email'} />
 
             <form onSubmit={handleSubmit} className="space-y-3.5">
-              {tab === 'signup' && (
-                <TextInput
-                  label="Full name"
-                  type="text"
-                  isRequired
-                  autoComplete="name"
-                  value={name}
-                  onChange={(val) => setName(val)}
-                  placeholder="Your name"
-                />
-              )}
-
-              <TextInput
-                label="Email address"
-                type="email"
-                isRequired
-                autoComplete="email"
-                value={email}
-                onChange={(val) => setEmail(val)}
-                placeholder="you@example.com"
-              />
-
-              {tab !== 'reset' && (
-                <div className="space-y-1">
-                  <label htmlFor="auth-password" className="block text-xs font-medium text-[var(--pb-ink)]">
-                    Password{' '}
-                    {tab === 'signup' && (
-                      <span className="font-normal text-[var(--pb-ink-muted)]">(min. 8 characters)</span>
-                    )}
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="auth-password"
-                      type={showPass ? 'text' : 'password'}
-                      required
-                      minLength={tab === 'signup' ? 8 : 6}
-                      autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder={tab === 'signup' ? 'Create a strong password' : 'Enter your password'}
-                      className="w-full min-h-[40px] rounded-[var(--radius-element)] border border-[var(--color-border-control)] bg-[var(--pb-surface-solid)] px-3.5 pr-11 py-2 text-sm text-[var(--pb-ink)]"
+              {tab === 'phone' ? (
+                <>
+                  <TextInput
+                    label="Indian mobile number (+91)"
+                    type="tel"
+                    inputMode="numeric"
+                    isRequired
+                    value={phoneDigits}
+                    onChange={(val) => setPhoneDigits(val.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="10-digit mobile number"
+                  />
+                  {otpSent && (
+                    <TextInput
+                      label="6-digit OTP"
+                      type="text"
+                      inputMode="numeric"
+                      isRequired
+                      value={otpCode}
+                      onChange={(val) => setOtpCode(val.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Enter OTP"
                     />
-                    <button
-                      type="button"
-                      aria-label={showPass ? 'Hide password' : 'Show password'}
-                      aria-pressed={showPass}
-                      onClick={() => setShowPass((v) => !v)}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[var(--pb-ink-muted)] hover:text-[var(--pb-ink)] cursor-pointer"
-                    >
-                      {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
+                  )}
+                  <div id="pb-phone-recaptcha" />
+                </>
+              ) : (
+                <>
+                  {tab === 'signup' && (
+                    <TextInput
+                      label="Full name"
+                      type="text"
+                      isRequired
+                      autoComplete="name"
+                      value={name}
+                      onChange={(val) => setName(val)}
+                      placeholder="Your name"
+                    />
+                  )}
+
+                  <TextInput
+                    label="Email address"
+                    type="email"
+                    isRequired
+                    autoComplete="email"
+                    value={email}
+                    onChange={(val) => setEmail(val)}
+                    placeholder="you@example.com"
+                  />
+
+                  {tab !== 'reset' && (
+                    <div className="space-y-1">
+                      <label htmlFor="auth-password" className="block text-xs font-medium text-[var(--pb-ink)]">
+                        Password{' '}
+                        {tab === 'signup' && (
+                          <span className="font-normal text-[var(--pb-ink-muted)]">(min. 8 characters)</span>
+                        )}
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="auth-password"
+                          type={showPass ? 'text' : 'password'}
+                          required
+                          minLength={tab === 'signup' ? 8 : 6}
+                          autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder={tab === 'signup' ? 'Create a strong password' : 'Enter your password'}
+                          className="w-full min-h-[40px] rounded-[var(--radius-element)] border border-[var(--color-border-control)] bg-[var(--pb-surface-solid)] px-3.5 pr-11 py-2 text-sm text-[var(--pb-ink)]"
+                        />
+                        <button
+                          type="button"
+                          aria-label={showPass ? 'Hide password' : 'Show password'}
+                          aria-pressed={showPass}
+                          onClick={() => setShowPass((v) => !v)}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[var(--pb-ink-muted)] hover:text-[var(--pb-ink)] cursor-pointer"
+                        >
+                          {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
 
               {error && (
@@ -313,17 +379,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 size="lg"
                 width="100%"
                 isLoading={authBusy}
-                icon={tab === 'reset' ? <KeyRound className="w-4 h-4" aria-hidden="true" /> : undefined}
+                icon={
+                  tab === 'reset' ? (
+                    <KeyRound className="w-4 h-4" aria-hidden="true" />
+                  ) : tab === 'phone' ? (
+                    <Smartphone className="w-4 h-4" aria-hidden="true" />
+                  ) : undefined
+                }
                 label={
                   authBusy
                     ? 'Working…'
-                    : tab === 'login'
-                      ? 'Sign In'
-                      : tab === 'signup'
-                        ? 'Create Account & Send Verification'
-                        : 'Send Reset Link'
+                    : tab === 'phone'
+                      ? otpSent
+                        ? 'Verify OTP & Sign In'
+                        : 'Send 6-Digit OTP'
+                      : tab === 'login'
+                        ? 'Sign In'
+                        : tab === 'signup'
+                          ? 'Create Account & Send Verification'
+                          : 'Send Reset Link'
                 }
               />
+
+              {tab === 'phone' && otpSent && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  width="100%"
+                  label="Change phone number / Resend OTP"
+                  onClick={() => {
+                    setOtpSent(false);
+                    setOtpCode('');
+                    setInfo(null);
+                  }}
+                />
+              )}
             </form>
 
             {tab === 'login' && (

@@ -464,14 +464,14 @@ export const PlantMedia: React.FC<PlantMediaProps> = ({
       <div className="relative w-full h-full overflow-hidden" style={{ background: isNight ? plant.palette.bgDark : plant.palette.bg }}>
         <img
           src={plant.imageUrl}
-          alt={plant.name}
-          width={400}
-          height={400}
+          alt={`${plant.name} (${plant.scientificName}) live plant`}
+          width={640}
+          height={480}
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className={`${className} transition-transform duration-500 ${isNight ? 'brightness-85 saturate-90' : ''}`}
+          className={`${className} h-full w-full object-cover transition-transform duration-500 ${isNight ? 'brightness-85 saturate-90' : ''}`}
         />
         {isNight && plant.hasFlowers && (
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0A1913]/45 via-transparent to-[#2A1D45]/25" />

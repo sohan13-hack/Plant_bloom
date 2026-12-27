@@ -134,7 +134,7 @@ export const RetroTaskbar: React.FC<RetroTaskbarProps> = ({
       {/* START pop-up menu */}
       {startOpen && (
         <div
-          className="absolute bottom-[calc(68px+env(safe-area-inset-bottom,0px))] left-2 sm:left-4 w-[min(264px,calc(100vw-16px))] rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)]/95 backdrop-blur-xl text-[var(--pb-ink)] shadow-2xl overflow-hidden"
+          className="absolute bottom-[calc(58px+env(safe-area-inset-bottom,0px))] left-2 sm:left-4 w-[min(264px,calc(100vw-16px))] rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)]/95 backdrop-blur-xl text-[var(--pb-ink)] shadow-2xl overflow-hidden"
           role="menu"
           aria-label="Planet Bloom Menu"
         >
@@ -160,7 +160,7 @@ export const RetroTaskbar: React.FC<RetroTaskbarProps> = ({
               },
               { label: 'Plant Doctor Lab', icon: Stethoscope, act: () => onNavigate('doctor') },
               { label: 'About Sohan Jana', icon: Info, act: () => onNavigate('about') },
-              { label: 'Feedback & FAQ', icon: MessageSquare, act: () => onNavigate('feedback') },
+              { label: 'Send Feedback (Leaf Box)', icon: MessageSquare, act: () => onNavigate('feedback') },
             ].map((item) => {
               const Icon = item.icon;
               return (
@@ -219,7 +219,7 @@ export const RetroTaskbar: React.FC<RetroTaskbarProps> = ({
       {/* Fixed Bottom Taskbar */}
       <nav
         aria-label="Planet Bloom Taskbar"
-        className="min-h-[58px] pb-[env(safe-area-inset-bottom,0px)] px-2 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-4 bg-[var(--pb-surface-solid)]/92 backdrop-blur-xl text-[var(--pb-ink)] shadow-[0_-10px_30px_-10px_rgba(10,25,19,0.22)]"
+        className="min-h-[52px] pb-[env(safe-area-inset-bottom,0px)] px-2 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-4 bg-[var(--pb-surface-solid)]/92 backdrop-blur-xl text-[var(--pb-ink)] shadow-[0_-10px_30px_-10px_rgba(10,25,19,0.22)]"
       >
         {/* Left: START Menu Button */}
         <button

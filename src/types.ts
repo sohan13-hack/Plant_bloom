@@ -12,6 +12,8 @@ export type PlantCategory =
 export type SunlightLevel = 'Low' | 'Indirect' | 'Bright' | 'Full Sun';
 export type WateringLevel = 'Low' | 'Moderate' | 'Frequent';
 export type RoomType = 'Living Room' | 'Bedroom' | 'Desk' | 'Balcony' | 'Kitchen';
+export type PlantSize = 'Small' | 'Medium' | 'Large';
+export type PaymentMethod = 'UPI' | 'Card' | 'NetBanking' | 'Wallet' | 'COD';
 
 export type BotanicalArtKey =
   | 'monstera'
@@ -56,7 +58,19 @@ export interface PlantReview {
   rating: number;
   date: string;
   comment: string;
+  photoUrl?: string;
   isRemote?: boolean;
+}
+
+export interface PlantQuestion {
+  id: number;
+  plantId: string;
+  authorName: string;
+  question: string;
+  answer: string | null;
+  answeredBy: string | null;
+  createdAt: string;
+  answeredAt: string | null;
 }
 
 export interface Plant {
@@ -86,6 +100,12 @@ export interface Plant {
   funFact: string;
   description: string;
   imageUrl?: string;
+  galleryImages?: string[];
+  careVideoTip?: string;
+  isCombo?: boolean;
+  hsnCode?: string;
+  gstRatePct?: number;
+  active?: boolean;
   artKey: BotanicalArtKey;
   palette: {
     bg: string;
@@ -121,12 +141,14 @@ export interface CartItem {
   plantId: string;
   quantity: number;
   potStyle: PotStyle;
+  plantSize?: PlantSize;
   unitPrice: number;
 }
 
 export interface SavedItem {
   plantId: string;
   potStyle: PotStyle;
+  plantSize?: PlantSize;
 }
 
 export interface Order {
@@ -136,6 +158,9 @@ export interface Order {
   items: CartItem[];
   itemsCount?: number;
   itemsSummary?: string;
+  subtotal?: number;
+  deliveryFee?: number;
+  gstPotAmount?: number;
   total: number;
   discount: number;
   couponCode: string | null;
@@ -144,10 +169,22 @@ export interface Order {
     phone: string;
     pincode: string;
     city: string;
+    stateName?: string;
     street: string;
   };
-  paymentMethod: 'UPI' | 'Card' | 'COD';
-  stage: number; // 0: Seed Planted, 1: Sprouting, 2: Packed with Moss, 3: Out for Delivery, 4: Bloomed at Door
+  customerEmail?: string;
+  isGuest?: boolean;
+  guestTrackingToken?: string;
+  giftWrap?: boolean;
+  giftNote?: string;
+  hidePriceOnInvoice?: boolean;
+  paymentMethod: PaymentMethod;
+  paymentStatus?: 'pending' | 'paid' | 'cod_due' | 'refunded' | 'failed';
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  status?: 'Confirmed' | 'Cancelled' | 'Returned' | 'Refunded';
+  cancelReason?: string;
+  stage: number; // 0..4 (Bloomed), 99 = Cancelled
 }
 
 export interface GardenPlant {
@@ -199,6 +236,8 @@ export interface QueryTicket {
   ticketNumber: string;
   name: string;
   email: string;
+  phone?: string;
+  orderCode?: string;
   category: string;
   message: string;
   createdAt: string;
@@ -209,9 +248,11 @@ export interface ReturnRequest {
   id: string;
   userId?: string;
   orderCode: string;
+  resolutionType?: 'Replacement' | 'Refund';
   reason: 'Damaged Plant' | 'Wrong Item' | 'Delayed Delivery' | 'Changed Mind' | 'Other';
   details: string;
-  status: 'Requested' | 'Approved' | 'Refunded' | 'Rejected';
+  photoUrl?: string;
+  status: 'Requested' | 'Approved' | 'Replaced' | 'Refunded' | 'Rejected';
   createdAt: string;
 }
 
@@ -223,10 +264,54 @@ export interface CatalogOverride {
   updatedAt?: string;
 }
 
+export interface StoreCoupon {
+  code: string;
+  desc: string;
+  type: 'percent' | 'flat';
+  value: number;
+  minCart: number;
+  active: boolean;
+}
+
+export interface StoreBanner {
+  slug: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  ctaHref: string;
+  accentHex: string;
+  active: boolean;
+}
+
+export interface StaffMember {
+  email: string;
+  role: 'owner' | 'manager' | 'support';
+  addedByEmail: string;
+  active: boolean;
+  createdAt?: string;
+}
+
+export interface AdminActivityLog {
+  id: number;
+  actorEmail: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details: string;
+  createdAt: string;
+}
+
+export interface NotificationConsentState {
+  emailUpdates: boolean;
+  smsUpdates: boolean;
+  whatsappUpdates: boolean;
+}
+
 export interface DemoUser {
   name: string;
   email: string;
   city: string;
+  phone?: string;
   photoUrl?: string;
 }
 

@@ -54,7 +54,7 @@ const ROOM_TYPES: readonly RoomType[] = [
 const HEALTH_VALUES = ['Thriving', 'Happy', 'Thirsty', 'Needs Care'] as const;
 const REMINDER_TYPES = ['Water', 'Mist', 'Fertilise', 'Rotate'] as const;
 const REACTIONS = ['Wilted', 'Sprouting', 'Leafy', 'Budding', 'Blooming'] as const;
-const PAYMENTS = ['UPI', 'Card', 'COD'] as const;
+const PAYMENTS = ['UPI', 'Card', 'NetBanking', 'Wallet', 'COD'] as const;
 const ADDRESS_LABELS = ['Home', 'Work', 'Other'] as const;
 const NOTIF_TYPES = ['order', 'care', 'promo', 'account'] as const;
 
@@ -74,7 +74,7 @@ const safeHttpsPhoto = (raw: unknown): string => {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim().slice(0, 500);
   if (!trimmed) return '';
-  return trimmed.startsWith('https://') ? trimmed : '';
+  return trimmed.startsWith('https://') || trimmed.startsWith('/uploads/') ? trimmed : '';
 };
 
 const sanitizeId = (raw: string, maxLen = 128): string => {
@@ -107,8 +107,10 @@ const toIsoDate = (val: unknown): string => {
   return new Date().toISOString();
 };
 
-export const makeCartDocId = (plantId: string, potStyle: string): string =>
-  sanitizeId(`${plantId}__${potStyle.toLowerCase().replace(/\s+/g, '_')}`, 128);
+export const makeCartDocId = (plantId: string, potStyle: string, plantSize?: string): string => {
+  const sizeSuffix = plantSize && plantSize !== 'Medium' ? `__${plantSize.toLowerCase()}` : '';
+  return sanitizeId(`${plantId}__${potStyle.toLowerCase().replace(/\s+/g, '_')}${sizeSuffix}`, 128);
+};
 
 export interface CloudUserBundle {
   profile: DemoUser | null;
@@ -371,7 +373,7 @@ export async function loadUserCloudData(uid: string): Promise<CloudUserBundle> {
 }
 
 export async function syncCartItem(uid: string, item: CartItem): Promise<void> {
-  const docId = makeCartDocId(item.plantId, item.potStyle);
+  const docId = makeCartDocId(item.plantId, item.potStyle, item.plantSize);
   const path = `users/${uid}/cartItems/${docId}`;
   try {
     const ref = doc(db, 'users', uid, 'cartItems', docId);
@@ -388,8 +390,8 @@ export async function syncCartItem(uid: string, item: CartItem): Promise<void> {
   }
 }
 
-export async function deleteCartItem(uid: string, plantId: string, potStyle: string): Promise<void> {
-  const docId = makeCartDocId(plantId, potStyle);
+export async function deleteCartItem(uid: string, plantId: string, potStyle: string, plantSize?: string): Promise<void> {
+  const docId = makeCartDocId(plantId, potStyle, plantSize);
   const path = `users/${uid}/cartItems/${docId}`;
   try {
     await deleteDoc(doc(db, 'users', uid, 'cartItems', docId));
@@ -889,7 +891,7 @@ export async function deleteAllUserCloudData(uid: string): Promise<void> {
 }
 
 const RETURN_REASONS = ['Damaged Plant', 'Wrong Item', 'Delayed Delivery', 'Changed Mind', 'Other'] as const;
-const RETURN_STATUSES = ['Requested', 'Approved', 'Refunded', 'Rejected'] as const;
+const RETURN_STATUSES = ['Requested', 'Approved', 'Replaced', 'Refunded', 'Rejected'] as const;
 
 export async function createReturnRequestCloud(uid: string, req: ReturnRequest): Promise<void> {
   const id = sanitizeId(req.id, 128);
@@ -900,6 +902,7 @@ export async function createReturnRequestCloud(uid: string, req: ReturnRequest):
       orderCode: sanitizeCode(req.orderCode, 32),
       reason: pickEnum(req.reason, RETURN_REASONS, 'Other'),
       details: clampStr(req.details, 0, 500, ''),
+      photoUrl: safeHttpsPhoto(req.photoUrl || ''),
       status: 'Requested',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -921,6 +924,7 @@ export async function loadUserReturns(uid: string): Promise<ReturnRequest[]> {
         orderCode: String(data.orderCode || ''),
         reason: pickEnum(String(data.reason), RETURN_REASONS, 'Other'),
         details: String(data.details ?? ''),
+        photoUrl: safeHttpsPhoto(data.photoUrl) || undefined,
         status: pickEnum(String(data.status), RETURN_STATUSES, 'Requested'),
         createdAt: toIsoDate(data.createdAt),
       };
@@ -1128,6 +1132,7 @@ export async function loadPlantReviews(plantId: string): Promise<PlantReview[]> 
           rating: clampInt(Number(data.rating ?? 5), 1, 5),
           dateIso: toIsoDate(data.createdAt),
           comment: String(data.comment || ''),
+          photoUrl: safeHttpsPhoto(data.photoUrl) || undefined,
           isRemote: true,
         };
       })
@@ -1144,7 +1149,7 @@ export async function loadPlantReviews(plantId: string): Promise<PlantReview[]> 
 export async function createPlantReviewCloud(
   uid: string,
   plantId: string,
-  review: { id: string; author: string; city: string; rating: number; comment: string },
+  review: { id: string; author: string; city: string; rating: number; comment: string; photoUrl?: string },
 ): Promise<void> {
   const pid = sanitizeId(plantId, 64);
   const rid = sanitizeId(review.id, 128);
@@ -1157,6 +1162,7 @@ export async function createPlantReviewCloud(
       city: clampStr(review.city, 1, 60, 'India'),
       rating: clampInt(review.rating, 1, 5),
       comment: clampStr(review.comment, 1, 500, 'Lovely plant!'),
+      photoUrl: safeHttpsPhoto(review.photoUrl || ''),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });

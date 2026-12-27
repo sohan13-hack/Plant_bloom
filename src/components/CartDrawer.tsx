@@ -10,6 +10,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Gift,
   Minus,
   Plus,
   ShieldCheck,
@@ -21,17 +22,31 @@ import {
   X,
 } from 'lucide-react';
 import { COUPONS, PLANTS } from '../data/plants';
-import { CartItem, DemoUser, Order, SavedAddress, SavedItem } from '../types';
+import {
+  CartItem,
+  DemoUser,
+  NotificationConsentState,
+  Order,
+  PaymentMethod,
+  Plant,
+  SavedAddress,
+  SavedItem,
+  StoreCoupon,
+} from '../types';
 import {
   QuoteApiResponse,
+  cancelOrderApi,
+  checkPincodeApi,
+  createRazorpayOrderApi,
   fetchServerQuote,
+  loadRazorpayCheckoutScript,
   reportClientError,
   verifyOrderWithServer,
 } from '../utils/api';
-import { generateShortCode } from '../utils/cloudSync';
 import { copyTextWithFallback } from '../utils/siteEnhancements';
 import { formatINR } from '../utils/storage';
 import { PlantMedia } from './BotanicalArt';
+import { useFirebase } from './FirebaseProvider';
 import { UtmHiddenInputs } from './SiteChromeExtras';
 
 interface CartDrawerProps {
@@ -42,9 +57,11 @@ interface CartDrawerProps {
   saved: SavedItem[];
   user: DemoUser | null;
   orders: Order[];
+  catalogPlants?: Plant[];
+  coupons?: StoreCoupon[];
   onClose: () => void;
-  onUpdateQty: (plantId: string, potStyle: string, delta: number) => void;
-  onRemoveItem: (plantId: string, potStyle: string) => void;
+  onUpdateQty: (plantId: string, potStyle: string, delta: number, plantSize?: string) => void;
+  onRemoveItem: (plantId: string, potStyle: string, plantSize?: string) => void;
   onSaveForLater: (item: CartItem) => void;
   onMoveToCart: (savedItem: SavedItem) => void;
   onRemoveSaved: (savedItem: SavedItem) => void;
@@ -58,7 +75,7 @@ interface CartDrawerProps {
   isEmailVerified?: boolean;
   onLogout: () => void;
   onPlaceOrder: (order: Order) => void;
-  onAdvanceOrderStage?: (orderId: string) => void;
+  onCancelOrder?: (orderId: string, reason: string) => void;
   onViewInvoice?: (order: Order) => void;
 }
 
@@ -78,6 +95,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   saved,
   user,
   orders,
+  catalogPlants,
+  coupons,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -93,9 +112,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   isEmailVerified,
   onLogout,
   onPlaceOrder,
+  onCancelOrder,
   onViewInvoice,
 }) => {
+  const { firebaseUser } = useFirebase();
+  const plantsCatalog = catalogPlants && catalogPlants.length > 0 ? catalogPlants : PLANTS;
+  const activeCoupons =
+    coupons && coupons.length > 0
+      ? coupons
+      : COUPONS.map((c) => ({ ...c, active: true }));
+
   const [step, setStep] = useState<'cart' | 'login' | 'address' | 'tracking'>('cart');
+  const [guestMode, setGuestMode] = useState(false);
+  const [guestEmail, setGuestEmail] = useState('');
   const [couponInput, setCouponInput] = useState('');
   const [copiedCoupon, setCopiedCoupon] = useState<string | null>(null);
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
@@ -103,18 +132,31 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const [address, setAddress] = useState({
     fullName: defaultAddress?.fullName || user?.name || '',
-    phone: defaultAddress?.phone || '',
+    phone: defaultAddress?.phone || user?.phone || '',
     pincode: defaultAddress?.pincode || '',
     city: defaultAddress?.city || user?.city || 'Raghurampur, West Bengal',
     street: defaultAddress?.street || '',
   });
-  const [payMethod, setPayMethod] = useState<'UPI' | 'Card' | 'COD'>('UPI');
+  const [pincodeHint, setPincodeHint] = useState<string | null>(null);
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('UPI');
+  const [giftWrap, setGiftWrap] = useState(false);
+  const [giftNote, setGiftNote] = useState('');
+  const [hidePriceOnInvoice, setHidePriceOnInvoice] = useState(false);
+  // DPDP Act 2023: notification consents MUST remain unchecked by default
+  const [consents, setConsents] = useState<NotificationConsentState>({
+    emailUpdates: false,
+    smsUpdates: false,
+    whatsappUpdates: false,
+  });
+
   const [latestOrderId, setLatestOrderId] = useState<string | null>(null);
   const [serverQuote, setServerQuote] = useState<QuoteApiResponse | null>(null);
   const [quoteBusy, setQuoteBusy] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [submitBusy, setSubmitBusy] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => `PB-IDEM-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 
   useEffect(() => {
     if (!open || cart.length === 0) {
@@ -131,9 +173,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       if (res.ok) {
         setServerQuote(res.data);
         setQuoteError(null);
+        setIdempotencyKey(`PB-IDEM-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       } else {
         setServerQuote(null);
-        setQuoteError(res.network ? null : res.error);
+        setQuoteError(res.network ? 'Pricing server unreachable — please wait or retry.' : res.error);
       }
     }, 180);
     return () => {
@@ -156,26 +199,44 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       setAddress((prev) => ({
         ...prev,
         fullName: prev.fullName || user.name,
+        phone: prev.phone || user.phone || '',
         city: prev.city || user.city,
       }));
     }
   }, [open, defaultAddress, user]);
 
   useEffect(() => {
-    if (step === 'login' && isCloudSignedIn && isEmailVerified) {
+    if (address.pincode.length === 6) {
+      let alive = true;
+      void checkPincodeApi(address.pincode).then((res) => {
+        if (!alive) return;
+        if (res.ok) {
+          setPincodeHint(res.data.seasonalAdvisory ? `${res.data.message} · ${res.data.seasonalAdvisory}` : res.data.message);
+        }
+      });
+      return () => {
+        alive = false;
+      };
+    }
+    setPincodeHint(null);
+    return undefined;
+  }, [address.pincode]);
+
+  useEffect(() => {
+    if (step === 'login' && ((isCloudSignedIn && isEmailVerified) || guestMode)) {
       setStep('address');
     }
-  }, [step, isCloudSignedIn, isEmailVerified]);
+  }, [step, isCloudSignedIn, isEmailVerified, guestMode]);
 
   const localSubtotal = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
   const localMrpTotal = cart.reduce((acc, item) => {
-    const p = PLANTS.find((x) => x.id === item.plantId);
+    const p = plantsCatalog.find((x) => x.id === item.plantId);
     const extra = item.unitPrice - (p?.price ?? item.unitPrice);
     return acc + ((p?.originalPrice ?? item.unitPrice) + extra) * item.quantity;
   }, 0);
   const localProductDiscount = Math.max(0, localMrpTotal - localSubtotal);
 
-  const couponObj = COUPONS.find((c) => c.code === appliedCoupon);
+  const couponObj = activeCoupons.find((c) => c.code === appliedCoupon);
   const localCouponDiscount =
     couponObj && localSubtotal >= couponObj.minCart
       ? couponObj.type === 'percent'
@@ -195,7 +256,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const handleApplyCoupon = (codeRaw?: string) => {
     const code = (codeRaw ?? couponInput).trim().toUpperCase();
-    const match = COUPONS.find((c) => c.code === code);
+    const match = activeCoupons.find((c) => c.code === code);
     if (!match) {
       setCouponMsg('Unknown code. Try FIRSTLEAF, BLOOM15, or JUNGLE200.');
       return;
@@ -215,46 +276,46 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       setCouponMsg(quoteError);
       return;
     }
-    if (!isCloudSignedIn || !isEmailVerified) setStep('login');
+    if ((!isCloudSignedIn || !isEmailVerified) && !guestMode) setStep('login');
     else setStep('address');
   };
 
-  const handleConfirmOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCheckoutError(null);
-    setSubmitBusy(true);
+  const runOrderConfirmation = async (rzpPayment?: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }) => {
+    if (!serverQuote) {
+      setCheckoutError('Signed server price quote unavailable. Please refresh your cart and retry.');
+      setSubmitBusy(false);
+      return;
+    }
 
-    const verified = await verifyOrderWithServer({
-      items: cart,
-      couponCode: appliedCoupon,
-      paymentMethod: payMethod,
-      address,
-      quoteSignature: serverQuote?.quoteSignature,
-      quoteExpiresAt: serverQuote?.quoteExpiresAt,
-    });
+    const idToken = firebaseUser ? await firebaseUser.getIdToken().catch(() => null) : null;
+    const verified = await verifyOrderWithServer(
+      {
+        items: cart,
+        couponCode: appliedCoupon,
+        paymentMethod: payMethod,
+        address,
+        customerEmail: guestMode ? guestEmail : user?.email,
+        quoteSignature: serverQuote.quoteSignature,
+        quoteExpiresAt: serverQuote.quoteExpiresAt,
+        idempotencyKey,
+        giftWrap,
+        giftNote: giftWrap ? giftNote : undefined,
+        hidePriceOnInvoice: giftWrap ? hidePriceOnInvoice : false,
+        consents,
+        ...(rzpPayment ?? {}),
+      },
+      idToken,
+    );
 
     setSubmitBusy(false);
 
     if (!verified.ok) {
       if (verified.network) {
-        reportClientError('order_verify_offline', verified.error);
-        const fallbackOrder: Order = {
-          id: generateShortCode('PB', 8),
-          createdAt: new Date().toISOString(),
-          items: [...cart],
-          total: grandTotal,
-          discount: productDiscount + couponDiscount,
-          couponCode: appliedCoupon,
-          address,
-          paymentMethod: payMethod,
-          stage: 0,
-        };
-        onPlaceOrder(fallbackOrder);
-        setLatestOrderId(fallbackOrder.id);
-        setAppliedCoupon(null);
-        setCouponMsg(null);
-        setStep('tracking');
-        return;
+        reportClientError('order_confirm_network_failure', verified.error);
       }
       setCheckoutError(verified.error);
       return;
@@ -266,24 +327,136 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       items: verified.data.quote.items.map((i) => ({
         plantId: i.plantId,
         potStyle: i.potStyle,
+        plantSize: i.plantSize,
         quantity: i.quantity,
         unitPrice: i.unitPrice,
       })),
+      subtotal: verified.data.quote.subtotal,
+      deliveryFee: verified.data.quote.deliveryFee,
+      gstPotAmount: verified.data.quote.gstPotAmount,
       total: verified.data.quote.grandTotal,
       discount: verified.data.quote.productDiscount + verified.data.quote.couponDiscount,
       couponCode: verified.data.quote.couponCode,
       address: verified.data.address,
+      customerEmail: verified.data.customerEmail,
+      isGuest: verified.data.isGuest,
+      guestTrackingToken: verified.data.guestTrackingToken,
+      giftWrap,
+      giftNote: giftWrap ? giftNote : undefined,
+      hidePriceOnInvoice: giftWrap ? hidePriceOnInvoice : false,
       paymentMethod: verified.data.paymentMethod,
+      paymentStatus: verified.data.paymentStatus,
+      razorpayOrderId: rzpPayment?.razorpayOrderId,
+      razorpayPaymentId: rzpPayment?.razorpayPaymentId,
+      status: 'Confirmed',
       stage: 0,
     };
     onPlaceOrder(authoritativeOrder);
     setLatestOrderId(authoritativeOrder.id);
     setAppliedCoupon(null);
     setCouponMsg(null);
+    setGiftWrap(false);
+    setGiftNote('');
+    setHidePriceOnInvoice(false);
     setStep('tracking');
   };
 
+  const handleConfirmOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCheckoutError(null);
+
+    const cleanedPhone = address.phone.replace(/[\s\-().]/g, '').replace(/^\+91|^0/, '');
+    if (!/^[6-9]\d{9}$/.test(cleanedPhone)) {
+      setCheckoutError('Enter a valid 10-digit Indian mobile number starting with 6–9.');
+      return;
+    }
+    if (guestMode && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(guestEmail.trim())) {
+      setCheckoutError('Enter a valid email address for your guest order receipt.');
+      return;
+    }
+    if (!serverQuote) {
+      setCheckoutError('Waiting for signed quote from server. Please try again in a second.');
+      return;
+    }
+
+    setSubmitBusy(true);
+
+    if (payMethod !== 'COD') {
+      const rzpOrder = await createRazorpayOrderApi(cart, appliedCoupon);
+      if (!rzpOrder.ok) {
+        setSubmitBusy(false);
+        setCheckoutError(rzpOrder.error);
+        return;
+      }
+
+      if (rzpOrder.configured) {
+        const scriptOk = await loadRazorpayCheckoutScript();
+        const RazorpayCtor = (window as unknown as {
+          Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
+        }).Razorpay;
+
+        if (!scriptOk || !RazorpayCtor) {
+          setSubmitBusy(false);
+          setCheckoutError('Unable to load Razorpay Test Checkout script. Disable blockers and retry.');
+          return;
+        }
+
+        const rzp = new RazorpayCtor({
+          key: rzpOrder.keyId,
+          amount: rzpOrder.amountPaise,
+          currency: rzpOrder.currency,
+          name: 'Planet Bloom Nursery',
+          description: 'Live Plants & Artisanal Pots (Test Mode)',
+          order_id: rzpOrder.razorpayOrderId,
+          prefill: {
+            name: address.fullName,
+            email: guestMode ? guestEmail : user?.email || '',
+            contact: cleanedPhone,
+          },
+          theme: { color: '#245741' },
+          modal: {
+            ondismiss: () => {
+              setSubmitBusy(false);
+              setCheckoutError('Payment window closed before completion. No amount was charged.');
+            },
+          },
+          handler: (response: {
+            razorpay_order_id: string;
+            razorpay_payment_id: string;
+            razorpay_signature: string;
+          }) => {
+            void runOrderConfirmation({
+              razorpayOrderId: response.razorpay_order_id,
+              razorpayPaymentId: response.razorpay_payment_id,
+              razorpaySignature: response.razorpay_signature,
+            });
+          },
+        });
+        rzp.open();
+        return;
+      }
+    }
+
+    await runOrderConfirmation();
+  };
+
   const trackedOrder = orders.find((o) => o.id === latestOrderId) ?? orders[0] ?? null;
+
+  const handleCancelTrackedOrder = async () => {
+    if (!trackedOrder) return;
+    setCancelBusy(true);
+    const idToken = firebaseUser ? await firebaseUser.getIdToken().catch(() => null) : null;
+    const res = await cancelOrderApi(trackedOrder.id, 'Customer requested cancellation', {
+      idToken,
+      guestToken: trackedOrder.guestTrackingToken ?? null,
+    });
+    setCancelBusy(false);
+    if (!res.ok) {
+      setCheckoutError(res.error);
+      return;
+    }
+    onCancelOrder?.(trackedOrder.id, 'Cancelled by customer');
+  };
 
   return (
     <Drawer
@@ -323,7 +496,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 {step === 'cart'
                   ? `Your Plant Pot (${cart.reduce((s, i) => s + i.quantity, 0)})`
                   : step === 'login'
-                    ? 'Sign In'
+                    ? 'Checkout Sign In or Guest'
                     : step === 'address'
                       ? 'Delivery & Pay'
                       : 'Seed Order Tracker'}
@@ -353,7 +526,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <UserCheck className="w-4 h-4 text-[var(--color-text-green)]" />
                     {isCloudSignedIn ? `Synced as ${user.name}` : `Signed in as ${user.name}`}
                   </span>
-                  <button type="button" onClick={onLogout} className="underline text-[var(--pb-ink-muted)] cursor-pointer">
+                  <button type="button" onClick={onLogout} className="underline text-[var(--pb-ink-muted)] cursor-pointer min-h-[36px] px-1">
                     Sign out
                   </button>
                 </div>
@@ -378,11 +551,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               ) : (
                 <div className="space-y-3">
                   {cart.map((item) => {
-                    const plant = PLANTS.find((p) => p.id === item.plantId);
+                    const plant = plantsCatalog.find((p) => p.id === item.plantId);
                     if (!plant) return null;
+                    const sizeLabel = item.plantSize || 'Medium';
                     return (
                       <div
-                        key={`${item.plantId}-${item.potStyle}`}
+                        key={`${item.plantId}-${item.potStyle}-${sizeLabel}`}
                         className="flex gap-3 p-3 rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)]"
                       >
                         <div className="w-18 h-18 rounded-xl overflow-hidden shrink-0">
@@ -392,7 +566,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <p className="text-sm font-bold truncate">{plant.name}</p>
-                              <p className="text-[11px] text-[var(--pb-ink-muted)]">{item.potStyle}</p>
+                              <p className="text-[11px] text-[var(--pb-ink-muted)]">
+                                {sizeLabel} · {item.potStyle}
+                              </p>
                             </div>
                             <span className="text-sm font-extrabold tabular-nums shrink-0">
                               {formatINR(item.unitPrice * item.quantity)}
@@ -403,18 +579,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                             <div className="flex items-center rounded-lg border border-[var(--pb-border)] bg-[var(--pb-surface-solid)]">
                               <button
                                 type="button"
-                                onClick={() => onUpdateQty(item.plantId, item.potStyle, -1)}
+                                onClick={() => onUpdateQty(item.plantId, item.potStyle, -1, sizeLabel)}
                                 aria-label="Decrease quantity"
-                                className="p-2 hover:bg-[var(--pb-surface-muted)] cursor-pointer"
+                                className="p-2 hover:bg-[var(--pb-surface-muted)] cursor-pointer min-w-[36px] min-h-[36px] flex items-center justify-center"
                               >
                                 <Minus className="w-3 h-3" />
                               </button>
                               <span className="px-2.5 text-xs font-bold tabular-nums">{item.quantity}</span>
                               <button
                                 type="button"
-                                onClick={() => onUpdateQty(item.plantId, item.potStyle, 1)}
+                                onClick={() => onUpdateQty(item.plantId, item.potStyle, 1, sizeLabel)}
                                 aria-label="Increase quantity"
-                                className="p-2 hover:bg-[var(--pb-surface-muted)] cursor-pointer"
+                                className="p-2 hover:bg-[var(--pb-surface-muted)] cursor-pointer min-w-[36px] min-h-[36px] flex items-center justify-center"
                               >
                                 <Plus className="w-3 h-3" />
                               </button>
@@ -424,16 +600,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onSaveForLater(item)}
-                                className="flex items-center gap-1 text-[var(--pb-ink-muted)] hover:text-[var(--pb-ink)] cursor-pointer"
+                                className="flex items-center gap-1 text-[var(--pb-ink-muted)] hover:text-[var(--pb-ink)] cursor-pointer min-h-[36px] px-1.5"
                               >
                                 <Bookmark className="w-3 h-3" />
                                 Save
                               </button>
                               <button
                                 type="button"
-                                onClick={() => onRemoveItem(item.plantId, item.potStyle)}
+                                onClick={() => onRemoveItem(item.plantId, item.potStyle, sizeLabel)}
                                 aria-label="Remove item"
-                                className="text-[var(--color-text-error)] hover:opacity-80 cursor-pointer p-1"
+                                className="text-[var(--color-text-error)] hover:opacity-80 cursor-pointer p-2"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -467,7 +643,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     />
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {COUPONS.map((c) => (
+                    {activeCoupons.map((c) => (
                       <div key={c.code} className="inline-flex items-center rounded-md border border-[var(--pb-border)] overflow-hidden">
                         <button
                           type="button"
@@ -519,7 +695,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <span>{formatINR(mrpTotal)}</span>
                   </div>
                   <div className="flex justify-between text-[var(--color-text-success)]">
-                    <span>Product Discount</span>
+                    <span>Catalog Savings</span>
                     <span>−{formatINR(productDiscount)}</span>
                   </div>
                   {couponDiscount > 0 && (
@@ -532,6 +708,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <span className="text-[var(--pb-ink-muted)]">Moss-Wrap Delivery</span>
                     <span>{deliveryFee === 0 ? 'FREE' : formatINR(deliveryFee)}</span>
                   </div>
+                  {(serverQuote?.gstPotAmount ?? 0) > 0 && (
+                    <div className="flex justify-between text-[11px] text-[var(--pb-ink-muted)]">
+                      <span>Incl. 18% GST on Pot Upgrades (Plants 0%)</span>
+                      <span>{formatINR(serverQuote!.gstPotAmount)}</span>
+                    </div>
+                  )}
                   <div className="pt-2 border-t border-[var(--pb-border)] flex justify-between text-base font-extrabold">
                     <span>Total Payable</span>
                     <span>{formatINR(grandTotal)}</span>
@@ -546,7 +728,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     Saved for Later ({saved.length})
                   </h3>
                   {saved.map((item) => {
-                    const plant = PLANTS.find((p) => p.id === item.plantId);
+                    const plant = plantsCatalog.find((p) => p.id === item.plantId);
                     if (!plant) return null;
                     return (
                       <div key={`${item.plantId}-${item.potStyle}`} className="flex items-center gap-3 p-2.5 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)]">
@@ -584,11 +766,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <Banner
                 status="info"
                 icon={<ShieldCheck className="w-4 h-4 shrink-0" />}
-                title="Real Account Required for Orders"
+                title="Sign In or Continue as Guest"
                 description={
                   isCloudSignedIn && !isEmailVerified
-                    ? 'Your email is signed in but not verified yet. Verify your inbox link first so your order syncs securely to the cloud.'
-                    : 'Sign in with Email/Password or Google to protect your delivery address, order history, and wishlist.'
+                    ? 'Your email is signed in but not verified yet — verify your link or use Guest Checkout below.'
+                    : 'Sign in with Email, Google, or Mobile OTP to sync your garden & orders — or place a fast Guest Order.'
                 }
               />
 
@@ -597,7 +779,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   variant="primary"
                   size="lg"
                   width="100%"
-                  label={isCloudSignedIn && !isEmailVerified ? 'Verify Email to Continue' : 'Sign In with Email or Password'}
+                  label={isCloudSignedIn && !isEmailVerified ? 'Verify Email / Phone OTP' : 'Sign In (Email / OTP / Password)'}
                   onClick={() => onOpenAuth('login')}
                 />
               )}
@@ -615,6 +797,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   }}
                 />
               )}
+
+              <Button
+                variant="secondary"
+                size="lg"
+                width="100%"
+                label="Continue with Guest Checkout (No Password)"
+                onClick={() => {
+                  setGuestMode(true);
+                  setStep('address');
+                }}
+              />
 
               {onOpenAuth && !isCloudSignedIn && (
                 <p className="text-center text-xs text-[var(--pb-ink-muted)]">
@@ -644,6 +837,33 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           {step === 'address' && (
             <form onSubmit={handleConfirmOrder} className="space-y-4">
               <UtmHiddenInputs />
+
+              {guestMode && (
+                <div className="rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span>Guest Checkout</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGuestMode(false);
+                        setStep('login');
+                      }}
+                      className="underline text-[var(--pb-ink-muted)] cursor-pointer"
+                    >
+                      Sign in instead
+                    </button>
+                  </div>
+                  <TextInput
+                    label="Receipt Email"
+                    type="email"
+                    isRequired
+                    value={guestEmail}
+                    onChange={(val) => setGuestEmail(val)}
+                    placeholder="you@example.com"
+                  />
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <TextInput
                   label="Full name"
@@ -653,12 +873,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   placeholder="Full name"
                 />
                 <TextInput
-                  label="Mobile number"
+                  label="Indian Mobile (+91)"
                   type="tel"
                   isRequired
+                  inputMode="numeric"
                   value={address.phone}
-                  onChange={(val) => setAddress({ ...address, phone: val })}
-                  placeholder="Mobile number"
+                  onChange={(val) => setAddress({ ...address, phone: val.replace(/[^0-9+]/g, '').slice(0, 13) })}
+                  placeholder="98XXXXXXXX"
                 />
                 <TextInput
                   label="Pincode"
@@ -676,6 +897,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   placeholder="City"
                 />
               </div>
+
+              {pincodeHint && (
+                <p className="text-[11px] font-medium text-[var(--color-text-success)]">{pincodeHint}</p>
+              )}
+
               <TextInput
                 label="Flat, building, street"
                 isRequired
@@ -684,19 +910,91 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 placeholder="Flat, building, street"
               />
 
-              <div className="space-y-2">
-                <p className="text-xs font-bold">Payment Method (test / demo mode — no real charge yet)</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['UPI', 'Card', 'COD'] as const).map((m) => (
-                    <Button
-                      key={m}
-                      variant={payMethod === m ? 'primary' : 'secondary'}
-                      size="md"
-                      width="100%"
-                      label={m}
-                      onClick={() => setPayMethod(m)}
+              {/* Gifting options */}
+              <div className="rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3 space-y-2.5">
+                <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={giftWrap}
+                    onChange={(e) => setGiftWrap(e.target.checked)}
+                    className="w-4 h-4 accent-[var(--color-accent)]"
+                  />
+                  <Gift className="w-4 h-4 text-[var(--color-text-green)]" />
+                  Gift this order (eco cotton-twine wrap + message card)
+                </label>
+                {giftWrap && (
+                  <div className="space-y-2 pl-6">
+                    <TextInput
+                      label="Personal Gift Note"
+                      value={giftNote}
+                      onChange={(val) => setGiftNote(val.slice(0, 200))}
+                      placeholder="Happy Birthday! Hope this Monstera thrives."
                     />
+                    <label className="flex items-center gap-2 text-[11px] text-[var(--pb-ink-muted)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={hidePriceOnInvoice}
+                        onChange={(e) => setHidePriceOnInvoice(e.target.checked)}
+                        className="w-4 h-4 accent-[var(--color-accent)]"
+                      />
+                      Hide item prices on printed gift packing slip
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {/* Payment Methods */}
+              <div className="space-y-2">
+                <p className="text-xs font-bold">Payment Method (Razorpay Test / Demo Mode)</p>
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                  {(['UPI', 'Card', 'NetBanking', 'Wallet', 'COD'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setPayMethod(m)}
+                      className={`min-h-[42px] px-2 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                        payMethod === m
+                          ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)] border-transparent'
+                          : 'bg-[var(--pb-bg)] border-[var(--pb-border)] text-[var(--pb-ink)] hover:bg-[var(--pb-surface-muted)]'
+                      }`}
+                    >
+                      {m}
+                    </button>
                   ))}
+                </div>
+              </div>
+
+              {/* Explicit DPDP Act 2023 Opt-In Updates */}
+              <div className="rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3 space-y-1.5">
+                <p className="text-[11px] font-bold">Order Tracking Updates Consent (optional — DPDP Act 2023)</p>
+                <div className="flex flex-wrap gap-3 text-[11px] text-[var(--pb-ink-muted)]">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={consents.emailUpdates}
+                      onChange={(e) => setConsents((c) => ({ ...c, emailUpdates: e.target.checked }))}
+                      className="w-4 h-4 accent-[var(--color-accent)]"
+                    />
+                    Email
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={consents.smsUpdates}
+                      onChange={(e) => setConsents((c) => ({ ...c, smsUpdates: e.target.checked }))}
+                      className="w-4 h-4 accent-[var(--color-accent)]"
+                    />
+                    SMS
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={consents.whatsappUpdates}
+                      onChange={(e) => setConsents((c) => ({ ...c, whatsappUpdates: e.target.checked }))}
+                      className="w-4 h-4 accent-[var(--color-accent)]"
+                    />
+                    WhatsApp
+                  </label>
                 </div>
               </div>
 
@@ -711,7 +1009,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   Order Total{' '}
                   {serverQuote && (
                     <span className="ml-1 text-[10px] font-bold text-[var(--color-text-success)]">
-                      (server verified)
+                      (server signed)
                     </span>
                   )}
                 </span>
@@ -724,7 +1022,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 size="lg"
                 width="100%"
                 isLoading={submitBusy || quoteBusy}
-                label={submitBusy ? 'Verifying Order…' : `Place Test Order · ${formatINR(grandTotal)}`}
+                label={submitBusy ? 'Processing Order…' : `Confirm Order (${payMethod}) · ${formatINR(grandTotal)}`}
               />
             </form>
           )}
@@ -737,75 +1035,103 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <p className="text-xs text-[var(--pb-ink-muted)] tabular-nums">
                   {trackedOrder.paymentMethod} · {formatINR(trackedOrder.total)} · {trackedOrder.address.city}
                 </p>
+                {trackedOrder.status === 'Cancelled' && (
+                  <p className="text-xs font-bold text-[var(--color-text-error)]">
+                    Cancelled — stock restored to Raghurampur Nursery
+                  </p>
+                )}
+                {trackedOrder.guestTrackingToken && (
+                  <p className="text-[11px] font-mono bg-[var(--pb-bg)] px-2.5 py-1.5 rounded-lg border border-[var(--pb-border)]">
+                    Save Guest Track Token: {trackedOrder.guestTrackingToken}
+                  </p>
+                )}
 
-                {/* Seed growing into a blooming plant SVG */}
-                <div className="flex justify-center pt-2">
-                  <svg width="150" height="120" viewBox="0 0 150 120">
-                    <ellipse cx="75" cy="104" rx="48" ry="10" fill="#7D533B" opacity="0.55" />
-                    <ellipse cx="75" cy="99" rx="10" ry="6" fill="#C97B55" />
-                    {trackedOrder.stage >= 1 && (
-                      <path d="M75 96 L75 74" stroke="#53A548" strokeWidth="5" strokeLinecap="round" />
-                    )}
-                    {trackedOrder.stage >= 2 && (
-                      <>
-                        <path d="M75 76 C56 72 52 58 62 54 C70 52 75 66 75 76 Z" fill="#C6FF3D" />
-                        <path d="M75 74 C94 70 98 56 88 52 C80 50 75 64 75 74 Z" fill="#4BA356" />
-                      </>
-                    )}
-                    {trackedOrder.stage >= 3 && (
-                      <path d="M75 74 L75 40" stroke="#3B8746" strokeWidth="4.5" strokeLinecap="round" />
-                    )}
-                    {trackedOrder.stage >= 4 && (
-                      <g>
-                        {[0, 72, 144, 216, 288].map((a) => (
-                          <ellipse key={a} cx="75" cy="24" rx="9" ry="13" fill="#FF7FA8" transform={`rotate(${a} 75 36)`} />
-                        ))}
-                        <circle cx="75" cy="36" r="7" fill="#C6FF3D" />
-                      </g>
-                    )}
-                  </svg>
-                </div>
-                <p className="pb-font-pixel text-[10px] text-[var(--color-text-success)]">
-                  Stage {trackedOrder.stage + 1}/5: {TRACK_STAGES[trackedOrder.stage].label}
-                </p>
-              </div>
-
-              <div className="space-y-3">
-                {TRACK_STAGES.map((st, idx) => {
-                  const done = idx <= trackedOrder.stage;
-                  return (
-                    <div key={st.label} className="flex items-start gap-3">
-                      <span
-                        className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 text-xs font-bold ${
-                          done
-                            ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]'
-                            : 'border border-[var(--pb-border)] text-[var(--pb-ink-muted)]'
-                        }`}
-                      >
-                        {done ? <Sprout className="w-3.5 h-3.5" /> : idx + 1}
-                      </span>
-                      <div>
-                        <p className={`text-sm font-bold ${done ? 'text-[var(--pb-ink)]' : 'text-[var(--pb-ink-muted)]'}`}>
-                          {st.label}
-                        </p>
-                        <p className="text-xs text-[var(--pb-ink-muted)]">{st.desc}</p>
-                      </div>
+                {trackedOrder.status !== 'Cancelled' && (
+                  <>
+                    <div className="flex justify-center pt-2">
+                      <svg width="150" height="120" viewBox="0 0 150 120" aria-hidden="true">
+                        <ellipse cx="75" cy="104" rx="48" ry="10" fill="#7D533B" opacity="0.55" />
+                        <ellipse cx="75" cy="99" rx="10" ry="6" fill="#C97B55" />
+                        {trackedOrder.stage >= 1 && (
+                          <path d="M75 96 L75 74" stroke="#53A548" strokeWidth="5" strokeLinecap="round" />
+                        )}
+                        {trackedOrder.stage >= 2 && (
+                          <>
+                            <path d="M75 76 C56 72 52 58 62 54 C70 52 75 66 75 76 Z" fill="#C6FF3D" />
+                            <path d="M75 74 C94 70 98 56 88 52 C80 50 75 64 75 74 Z" fill="#4BA356" />
+                          </>
+                        )}
+                        {trackedOrder.stage >= 3 && (
+                          <path d="M75 74 L75 40" stroke="#3B8746" strokeWidth="4.5" strokeLinecap="round" />
+                        )}
+                        {trackedOrder.stage >= 4 && (
+                          <g>
+                            {[0, 72, 144, 216, 288].map((a) => (
+                              <ellipse key={a} cx="75" cy="24" rx="9" ry="13" fill="#FF7FA8" transform={`rotate(${a} 75 36)`} />
+                            ))}
+                            <circle cx="75" cy="36" r="7" fill="#C6FF3D" />
+                          </g>
+                        )}
+                      </svg>
                     </div>
-                  );
-                })}
+                    <p className="pb-font-pixel text-[10px] text-[var(--color-text-success)]">
+                      Stage {Math.min(trackedOrder.stage, 4) + 1}/5: {TRACK_STAGES[Math.min(trackedOrder.stage, 4)].label}
+                    </p>
+                  </>
+                )}
               </div>
+
+              {trackedOrder.status !== 'Cancelled' && (
+                <div className="space-y-3">
+                  {TRACK_STAGES.map((st, idx) => {
+                    const done = idx <= trackedOrder.stage;
+                    return (
+                      <div key={st.label} className="flex items-start gap-3">
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 text-xs font-bold ${
+                            done
+                              ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)]'
+                              : 'border border-[var(--pb-border)] text-[var(--pb-ink-muted)]'
+                          }`}
+                        >
+                          {done ? <Sprout className="w-3.5 h-3.5" /> : idx + 1}
+                        </span>
+                        <div>
+                          <p className={`text-sm font-bold ${done ? 'text-[var(--pb-ink)]' : 'text-[var(--pb-ink-muted)]'}`}>
+                            {st.label}
+                          </p>
+                          <p className="text-xs text-[var(--pb-ink-muted)]">{st.desc}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {checkoutError && (
+                <div role="alert">
+                  <Banner status="error" title={checkoutError} />
+                </div>
+              )}
 
               <div className="space-y-2 pt-1">
-                <p className="text-[11px] text-center text-[var(--pb-ink-muted)]">
-                  Order growth stages are updated by Planet Bloom nursery staff.
-                </p>
                 {onViewInvoice && (
                   <Button
                     variant="secondary"
                     size="md"
                     width="100%"
-                    label="View / Download Invoice"
+                    label="View / Download GST Tax Invoice"
                     onClick={() => onViewInvoice(trackedOrder)}
+                  />
+                )}
+                {trackedOrder.stage <= 1 && trackedOrder.status !== 'Cancelled' && (
+                  <Button
+                    variant="ghost"
+                    size="md"
+                    width="100%"
+                    isLoading={cancelBusy}
+                    label="Cancel Order (Before Dispatch)"
+                    onClick={handleCancelTrackedOrder}
                   />
                 )}
               </div>

@@ -7,6 +7,7 @@ import { PlantMedia } from './BotanicalArt';
 
 interface DraggableWindowProps {
   win: WindowState;
+  isTopMost?: boolean;
   onFocus: (id: WindowId) => void;
   onClose: (id: WindowId) => void;
   onMinimize: (id: WindowId) => void;
@@ -16,6 +17,7 @@ interface DraggableWindowProps {
 
 export const DraggableWindow: React.FC<DraggableWindowProps> = ({
   win,
+  isTopMost = true,
   onFocus,
   onClose,
   onMinimize,
@@ -23,15 +25,29 @@ export const DraggableWindow: React.FC<DraggableWindowProps> = ({
   children,
 }) => {
   const dragOffset = useRef<{ dx: number; dy: number } | null>(null);
+  const [vw, setVw] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1024));
+  const [vh, setVh] = useState(() => (typeof window !== 'undefined' ? window.innerHeight : 768));
 
   useEffect(() => {
-    if (!win.isOpen || win.minimized) return;
+    const onResize = () => {
+      setVw(window.innerWidth);
+      setVh(window.innerHeight);
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!win.isOpen || win.minimized || !isTopMost) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose(win.id);
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose(win.id);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [win.isOpen, win.minimized, win.id, onClose]);
+  }, [win.isOpen, win.minimized, win.id, isTopMost, onClose]);
 
   if (!win.isOpen || win.minimized) return null;
 
@@ -43,8 +59,8 @@ export const DraggableWindow: React.FC<DraggableWindowProps> = ({
 
   const onHeaderMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragOffset.current) return;
-    const nx = Math.max(8, Math.min(window.innerWidth - 260, e.clientX - dragOffset.current.dx));
-    const ny = Math.max(16, Math.min(window.innerHeight - 160, e.clientY - dragOffset.current.dy));
+    const nx = Math.max(8, Math.min(vw - 260, e.clientX - dragOffset.current.dx));
+    const ny = Math.max(16, Math.min(vh - 200, e.clientY - dragOffset.current.dy));
     onMove(win.id, nx, ny);
   };
 
@@ -52,14 +68,8 @@ export const DraggableWindow: React.FC<DraggableWindowProps> = ({
     dragOffset.current = null;
   };
 
-  const safeLeft = Math.min(
-    win.x,
-    Math.max(8, (typeof window !== 'undefined' ? window.innerWidth : 1024) - 304),
-  );
-  const safeTop = Math.min(
-    win.y,
-    Math.max(20, (typeof window !== 'undefined' ? window.innerHeight : 768) - 220),
-  );
+  const safeLeft = Math.max(8, Math.min(win.x, Math.max(8, vw - 310)));
+  const safeTop = Math.max(16, Math.min(win.y, Math.max(20, vh - 260)));
 
   return (
     <div
@@ -70,8 +80,9 @@ export const DraggableWindow: React.FC<DraggableWindowProps> = ({
       }}
       onMouseDown={() => onFocus(win.id)}
       role="dialog"
+      aria-modal="false"
       aria-label={win.title}
-      className="fixed w-[min(370px,calc(100vw-16px))] rounded-xl pb-bevel bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] shadow-2xl overflow-hidden"
+      className="fixed w-[min(360px,calc(100vw-16px))] rounded-xl pb-bevel bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] shadow-2xl overflow-hidden"
     >
       {/* Retro titlebar */}
       <div

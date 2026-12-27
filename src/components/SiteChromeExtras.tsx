@@ -75,7 +75,7 @@ export const BackToTopButton: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-[calc(122px+env(safe-area-inset-bottom,0px))] right-3 sm:right-5 z-[82]">
+    <div className="fixed bottom-[calc(118px+var(--pb-cookie-offset,0px)+env(safe-area-inset-bottom,0px))] right-3 sm:right-5 z-[82]">
       <Button
         variant="secondary"
         size="lg"
@@ -90,7 +90,7 @@ export const BackToTopButton: React.FC = () => {
   );
 };
 
-/** Task 23: Floating contact menu (Call / WhatsApp / Email) placed bottom-left above taskbar */
+/** Task 23: Floating contact menu (Call / WhatsApp / Email) placed bottom-left above taskbar & cookie dock */
 interface FloatingContactMenuProps {
   onJumpToSupport: () => void;
 }
@@ -126,14 +126,14 @@ export const FloatingContactMenu: React.FC<FloatingContactMenuProps> = ({
   return (
     <div
       ref={wrapRef}
-      className="fixed bottom-[70px] left-3 sm:left-5 z-[84] flex flex-col items-start gap-2"
+      className="fixed bottom-[calc(64px+var(--pb-cookie-offset,0px)+env(safe-area-inset-bottom,0px))] left-3 sm:left-5 z-[84] flex flex-col items-start gap-2"
     >
       {open && (
         <div role="dialog" aria-label="Quick contact options">
           <Card
             elevation="high"
             padding={2}
-            className="w-[min(260px,calc(100vw-24px))] space-y-1.5"
+            className="w-[min(260px,calc(100vw-24px))] max-h-[60dvh] overflow-y-auto space-y-1.5"
           >
             <p className="px-2 pt-0.5 pb-font-pixel text-[9px] tracking-widest text-[var(--pb-ink-muted)]">
               CONTACT NURSERY
@@ -178,7 +178,7 @@ export const FloatingContactMenu: React.FC<FloatingContactMenuProps> = ({
               size="md"
               width="100%"
               icon={<Mail className="w-4 h-4 shrink-0" />}
-              label="Open Support Form"
+              label="Help & Complaints"
               onClick={() => {
                 setOpen(false);
                 onJumpToSupport();
@@ -186,7 +186,7 @@ export const FloatingContactMenu: React.FC<FloatingContactMenuProps> = ({
             />
             {!hasPhone && !hasWhatsapp && !hasEmail && (
               <Text as="p" type="supporting" size="xsm" color="secondary" className="px-2 pt-1 block">
-                Configure phone, WhatsApp, or email in SITE_CONFIG for direct links.
+                Use the Help &amp; Complaints Desk or Leaf Message Box to reach Sohan Jana.
               </Text>
             )}
           </Card>
@@ -220,6 +220,19 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
 
   useEffect(() => {
     if (choice === 'accepted') loadOptionalAnalytics('accepted');
+    const applyOffset = () => {
+      const mobile = window.innerWidth < 640;
+      document.documentElement.style.setProperty(
+        '--pb-cookie-offset',
+        choice === null ? (mobile ? '118px' : '86px') : '0px',
+      );
+    };
+    applyOffset();
+    window.addEventListener('resize', applyOffset, { passive: true });
+    return () => {
+      window.removeEventListener('resize', applyOffset);
+      document.documentElement.style.setProperty('--pb-cookie-offset', '0px');
+    };
   }, [choice]);
 
   if (choice !== null) return null;
@@ -233,7 +246,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
     <div
       role="region"
       aria-label="Cookie preferences"
-      className="fixed bottom-[68px] left-1/2 -translate-x-1/2 z-[120] w-[min(680px,calc(100vw-24px))]"
+      className="fixed bottom-[calc(58px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[90] w-[min(680px,calc(100vw-16px))]"
     >
       <Banner
         status="info"

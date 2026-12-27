@@ -91,31 +91,34 @@
   --pb-border: var(--color-border);
 }
 
-img,
-video,
-iframe {
-  max-width: 100%;
-  height: auto;
-}
+@layer base {
+  img,
+  video,
+  iframe {
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
 
-table {
-  max-width: 100%;
-}
+  table {
+    max-width: 100%;
+  }
 
-html {
-  scroll-behavior: smooth;
-  background-color: var(--pb-bg);
-  color: var(--pb-ink);
-  font-family: var(--font-sans);
-  overflow-x: clip;
-}
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--pb-bg);
+    color: var(--pb-ink);
+    font-family: var(--font-sans);
+    overflow-x: clip;
+  }
 
-body {
-  background-color: var(--pb-bg);
-  color: var(--pb-ink);
-  overflow-x: clip;
-  overflow-wrap: break-word;
-  padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  body {
+    background-color: var(--pb-bg);
+    color: var(--pb-ink);
+    overflow-x: clip;
+    overflow-wrap: break-word;
+    padding-bottom: calc(64px + var(--pb-cookie-offset, 0px) + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* Skip to content link (first focusable element) */

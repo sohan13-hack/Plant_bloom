@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  ConfirmationResult,
   EmailAuthProvider,
   GoogleAuthProvider,
+  RecaptchaVerifier,
   User,
   createUserWithEmailAndPassword,
   deleteUser,
@@ -11,6 +13,7 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
   updatePassword,
@@ -20,6 +23,8 @@ import { auth, googleProvider, testConnection } from '../firebase';
 
 // In-memory cache only for Google Workspace OAuth access token (never persisted to storage)
 let cachedGmailAccessToken: string | null = null;
+let cachedPhoneConfirmation: ConfirmationResult | null = null;
+let cachedRecaptcha: RecaptchaVerifier | null = null;
 
 export function isValidHttpsUrl(raw: string): boolean {
   const trimmed = raw.trim();
@@ -49,12 +54,21 @@ function mapFirebaseAuthError(err: unknown, fallback: string): string {
     case 'auth/wrong-password':
     case 'auth/user-not-found':
       return 'Incorrect email or password.';
+    case 'auth/invalid-phone-number':
+      return 'Enter a valid 10-digit Indian mobile number.';
+    case 'auth/invalid-verification-code':
+      return 'Invalid 6-digit OTP code. Please check and try again.';
+    case 'auth/code-expired':
+      return 'OTP expired. Request a new code and try again.';
+    case 'auth/captcha-check-failed':
+    case 'auth/invalid-app-credential':
+      return 'Phone OTP verification is not active on this domain yet. Use Google or Email Sign In.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/network-request-failed':
       return 'Network error. Check your connection and try again.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is not enabled yet in Firebase Console (Authentication → Sign-in method → Email/Password).';
+      return 'This sign-in provider is not enabled yet in Firebase Console (Authentication → Sign-in method).';
     case 'auth/requires-recent-login':
       return 'For security, please re-enter your password (or re-verify with Google) and try again.';
     case 'auth/popup-blocked':
@@ -81,6 +95,8 @@ interface FirebaseContextValue {
   authFetch: (input: string, init?: RequestInit) => Promise<Response>;
   signUpWithEmail: (name: string, email: string, password: string) => Promise<{ user: User | null; error?: string }>;
   signInWithEmail: (email: string, password: string) => Promise<{ user: User | null; error?: string }>;
+  sendPhoneOtp: (phoneTenDigits: string, recaptchaContainerId: string) => Promise<{ ok: boolean; error?: string }>;
+  verifyPhoneOtp: (code: string) => Promise<{ user: User | null; error?: string }>;
   sendPasswordReset: (email: string) => Promise<{ ok: boolean; error?: string }>;
   resendVerificationEmail: () => Promise<{ ok: boolean; error?: string }>;
   refreshAuthUser: () => Promise<User | null>;
@@ -224,6 +240,66 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const error = mapFirebaseAuthError(err, 'Could not sign in right now.');
         setAuthError(error || null);
         return { user: null, error: error || 'Sign-in cancelled.' };
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [],
+  );
+
+  const sendPhoneOtp = useCallback(
+    async (phoneTenDigits: string, recaptchaContainerId: string): Promise<{ ok: boolean; error?: string }> => {
+      const cleaned = phoneTenDigits.replace(/\D/g, '').slice(-10);
+      if (!/^[6-9]\d{9}$/.test(cleaned)) {
+        return { ok: false, error: 'Enter a valid 10-digit Indian mobile number starting with 6–9.' };
+      }
+      setAuthBusy(true);
+      setAuthError(null);
+      try {
+        if (cachedRecaptcha) {
+          try {
+            cachedRecaptcha.clear();
+          } catch {
+            // ignore
+          }
+          cachedRecaptcha = null;
+        }
+        const verifier = new RecaptchaVerifier(auth, recaptchaContainerId, { size: 'invisible' });
+        cachedRecaptcha = verifier;
+        cachedPhoneConfirmation = await signInWithPhoneNumber(auth, `+91${cleaned}`, verifier);
+        return { ok: true };
+      } catch (err) {
+        const error = mapFirebaseAuthError(
+          err,
+          'Could not send OTP right now. Ensure Phone Sign-In is enabled in Firebase Authentication.',
+        );
+        return { ok: false, error };
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [],
+  );
+
+  const verifyPhoneOtp = useCallback(
+    async (code: string): Promise<{ user: User | null; error?: string }> => {
+      const digits = code.replace(/\D/g, '');
+      if (digits.length !== 6) {
+        return { user: null, error: 'Enter the 6-digit OTP code.' };
+      }
+      if (!cachedPhoneConfirmation) {
+        return { user: null, error: 'Request an OTP code first.' };
+      }
+      setAuthBusy(true);
+      setAuthError(null);
+      try {
+        const result = await cachedPhoneConfirmation.confirm(digits);
+        cachedPhoneConfirmation = null;
+        setFirebaseUser(result.user);
+        return { user: result.user };
+      } catch (err) {
+        const error = mapFirebaseAuthError(err, 'Invalid OTP code. Please try again.');
+        return { user: null, error };
       } finally {
         setAuthBusy(false);
       }
@@ -390,6 +466,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         authFetch,
         signUpWithEmail,
         signInWithEmail,
+        sendPhoneOtp,
+        verifyPhoneOtp,
         sendPasswordReset,
         resendVerificationEmail,
         refreshAuthUser,

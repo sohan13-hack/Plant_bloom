@@ -8,6 +8,7 @@ import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import {
   Bell,
+  Camera,
   Check,
   Eye,
   EyeOff,
@@ -24,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { DemoUser, Order, ReturnRequest, SavedAddress, UserNotification } from '../types';
+import { cancelOrderApi, lookupOrderApi, submitReturnClaimApi, uploadClaimPhotoApi } from '../utils/api';
 import { formatINR } from '../utils/storage';
 import { isValidHttpsUrl, useFirebase } from './FirebaseProvider';
 import { ConfirmModal } from './SiteChromeExtras';
@@ -59,7 +61,10 @@ interface ProfileSectionProps {
     orderCode: string,
     reason: ReturnRequest['reason'],
     details: string,
+    photoUrl?: string,
+    resolutionType?: 'Replacement' | 'Refund',
   ) => Promise<void>;
+  onCancelOrder?: (orderId: string, reason: string) => void;
   onViewInvoice?: (order: Order) => void;
 }
 
@@ -101,6 +106,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   onOpenAdmin,
   returns = [],
   onRequestReturn,
+  onCancelOrder,
   onViewInvoice,
 }) => {
   const {
@@ -140,9 +146,21 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   const [showNewPass, setShowNewPass] = useState(false);
   const [showDelPass, setShowDelPass] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+
+  // Return & Damage Claim state
   const [returnOrderCode, setReturnOrderCode] = useState<string | null>(null);
   const [returnReason, setReturnReason] = useState<ReturnRequest['reason']>('Damaged Plant');
+  const [returnResolution, setReturnResolution] = useState<'Replacement' | 'Refund'>('Replacement');
   const [returnDetails, setReturnDetails] = useState('');
+  const [returnPhotoUrl, setReturnPhotoUrl] = useState('');
+  const [returnPhotoBusy, setReturnPhotoBusy] = useState(false);
+  const [returnErr, setReturnErr] = useState<string | null>(null);
+  const [cancelBusyId, setCancelBusyId] = useState<string | null>(null);
+
+  // Track any order by code
+  const [lookupCode, setLookupCode] = useState('');
+  const [lookupRes, setLookupRes] = useState<{ status: string; stageLabel: string; total: number } | null>(null);
+  const [lookupErr, setLookupErr] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -157,6 +175,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       setDelErr(null);
       setDelConfirm('');
       setDelPass('');
+      setReturnErr(null);
     }
   }, [open, initialTab, userProfile, firebaseUser]);
 
@@ -187,15 +206,20 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   const handleAddressSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddrErr(null);
-    if (!/^[0-9]{6}$/.test(addrForm.pincode.trim())) {
+    if (!/^[1-9][0-9]{5}$/.test(addrForm.pincode.trim())) {
       setAddrErr('Enter a valid 6-digit Indian pincode.');
+      return;
+    }
+    const digits = addrForm.phone.replace(/\D/g, '').slice(-10);
+    if (!/^[6-9]\d{9}$/.test(digits)) {
+      setAddrErr('Enter a valid 10-digit Indian mobile number.');
       return;
     }
     await onSaveAddress(
       {
         label: addrForm.label,
         fullName: addrForm.fullName.trim().slice(0, 80),
-        phone: addrForm.phone.trim().slice(0, 20),
+        phone: digits,
         pincode: addrForm.pincode.trim(),
         city: addrForm.city.trim().slice(0, 100),
         street: addrForm.street.trim().slice(0, 200),
@@ -237,6 +261,50 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     onClose();
   };
 
+  const handleClaimPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setReturnPhotoBusy(true);
+    setReturnErr(null);
+    const res = await uploadClaimPhotoApi(file);
+    setReturnPhotoBusy(false);
+    if (!res.ok) {
+      setReturnErr(res.error);
+      return;
+    }
+    setReturnPhotoUrl(res.photoUrl);
+  };
+
+  const handleCancelOrder = async (order: Order) => {
+    setCancelBusyId(order.id);
+    const idToken = firebaseUser ? await firebaseUser.getIdToken().catch(() => null) : null;
+    const res = await cancelOrderApi(order.id, 'Cancelled by customer before dispatch', idToken, order.guestTrackingToken);
+    setCancelBusyId(null);
+    if (!res.ok) {
+      onFlash(res.error);
+      return;
+    }
+    onCancelOrder?.(order.id, 'Cancelled by customer before dispatch');
+    onFlash(`Order ${order.id} cancelled.`);
+  };
+
+  const handleOrderLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLookupErr(null);
+    setLookupRes(null);
+    const idToken = firebaseUser ? await firebaseUser.getIdToken().catch(() => null) : null;
+    const res = await lookupOrderApi(lookupCode.trim().toUpperCase(), undefined, idToken);
+    if (!res.ok) {
+      setLookupErr(res.error);
+      return;
+    }
+    setLookupRes({
+      status: res.order.status,
+      stageLabel: res.order.status === 'Cancelled' ? 'Cancelled' : STAGE_LABELS[res.order.stage] || 'Processing',
+      total: res.order.total,
+    });
+  };
+
   return (
     <>
       <Drawer
@@ -265,7 +333,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                   />
                 ) : (
                   <div className="w-10 h-10 rounded-xl bg-[var(--color-accent)] text-[var(--color-on-accent)] font-extrabold flex items-center justify-center shrink-0">
-                    {(displayName || firebaseUser.email || 'P').charAt(0).toUpperCase()}
+                    {(displayName || firebaseUser.email || firebaseUser.phoneNumber || 'P').charAt(0).toUpperCase()}
                   </div>
                 )}
                 <div className="min-w-0">
@@ -273,10 +341,10 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                     {userProfile?.name || firebaseUser.displayName || 'Plant Lover'}
                   </h2>
                   <p className="text-[11px] text-[var(--pb-ink-muted)] truncate flex items-center gap-1.5">
-                    <span className="truncate">{firebaseUser.email}</span>
+                    <span className="truncate">{firebaseUser.email || firebaseUser.phoneNumber}</span>
                     <Badge
-                      variant={firebaseUser.emailVerified ? 'success' : 'warning'}
-                      label={firebaseUser.emailVerified ? 'Verified' : 'Unverified'}
+                      variant={firebaseUser.emailVerified || firebaseUser.phoneNumber ? 'success' : 'warning'}
+                      label={firebaseUser.emailVerified || firebaseUser.phoneNumber ? 'Verified' : 'Unverified'}
                     />
                   </p>
                 </div>
@@ -292,7 +360,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
             </div>
 
             {/* Unverified email banner */}
-            {!firebaseUser.emailVerified && (
+            {firebaseUser.email && !firebaseUser.emailVerified && (
               <div className="px-4 pt-3">
                 <Banner
                   status="warning"
@@ -483,13 +551,14 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                           onChange={(val) => setAddrForm({ ...addrForm, fullName: val.slice(0, 80) })}
                         />
                         <TextInput
-                          label="Phone number"
+                          label="10-digit mobile number"
                           isLabelHidden
                           type="tel"
+                          inputMode="numeric"
                           isRequired
-                          placeholder="Phone number"
+                          placeholder="10-digit mobile (6-9...)"
                           value={addrForm.phone}
-                          onChange={(val) => setAddrForm({ ...addrForm, phone: val.slice(0, 20) })}
+                          onChange={(val) => setAddrForm({ ...addrForm, phone: val.replace(/\D/g, '').slice(0, 10) })}
                         />
                         <TextInput
                           label="6-digit pincode"
@@ -612,7 +681,28 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               )}
 
               {tab === 'orders' && (
-                <div className="space-y-3">
+                <div className="space-y-4">
+                  {/* Quick Order Status Lookup */}
+                  <form onSubmit={handleOrderLookup} className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3 flex gap-2 items-end">
+                    <div className="flex-1">
+                      <TextInput
+                        label="Look up live status by Order ID"
+                        value={lookupCode}
+                        onChange={(val) => setLookupCode(val.toUpperCase())}
+                        placeholder="e.g. PB-2026..."
+                      />
+                    </div>
+                    <Button type="submit" variant="secondary" size="md" label="Check" />
+                  </form>
+                  {lookupErr && <p className="text-xs text-[var(--color-text-error)]">{lookupErr}</p>}
+                  {lookupRes && (
+                    <Banner
+                      status="info"
+                      title={`Status: ${lookupRes.stageLabel}`}
+                      description={`Order total: ${formatINR(lookupRes.total)}`}
+                    />
+                  )}
+
                   {orders.length === 0 ? (
                     <EmptyState
                       isCompact
@@ -622,6 +712,8 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                   ) : (
                     orders.map((o) => {
                       const existingReturn = returns.find((r) => r.orderCode === o.id);
+                      const isCancelled = o.status === 'Cancelled' || o.stage === 99;
+                      const canCancel = !isCancelled && o.stage <= 1;
                       return (
                         <div key={o.id} className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-4 space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
@@ -632,8 +724,10 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                             {o.itemsSummary || `${o.itemsCount ?? o.items.length} item(s)`}
                           </p>
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
-                            <span className="font-bold">{STAGE_LABELS[o.stage] || 'Processing'} · {o.paymentMethod}</span>
-                            <div className="flex items-center gap-3">
+                            <span className="font-bold">
+                              {isCancelled ? 'Cancelled' : STAGE_LABELS[o.stage] || 'Processing'} · {o.paymentMethod}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-3">
                               {onViewInvoice && (
                                 <button type="button" onClick={() => onViewInvoice(o)} className="underline font-bold cursor-pointer">
                                   Invoice
@@ -649,24 +743,36 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                               >
                                 Track
                               </button>
-                              {onRequestReturn && !existingReturn && (
+                              {canCancel && onCancelOrder && (
+                                <button
+                                  type="button"
+                                  disabled={cancelBusyId === o.id}
+                                  onClick={() => void handleCancelOrder(o)}
+                                  className="underline font-bold text-[var(--color-text-error)] cursor-pointer disabled:opacity-50"
+                                >
+                                  {cancelBusyId === o.id ? 'Cancelling…' : 'Cancel'}
+                                </button>
+                              )}
+                              {onRequestReturn && !existingReturn && !isCancelled && (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setReturnOrderCode(returnOrderCode === o.id ? null : o.id);
                                     setReturnDetails('');
+                                    setReturnPhotoUrl('');
+                                    setReturnErr(null);
                                   }}
                                   className="underline font-bold text-[var(--pb-ink-muted)] hover:text-[var(--pb-ink)] cursor-pointer"
                                 >
-                                  Return
+                                  Claim / Return
                                 </button>
                               )}
                             </div>
                           </div>
 
                           {existingReturn && (
-                            <div className="flex items-center gap-2 text-[11px]">
-                              <Badge variant="info" label={`Return: ${existingReturn.status}`} />
+                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                              <Badge variant="info" label={`${existingReturn.resolutionType || 'Claim'}: ${existingReturn.status}`} />
                               <span className="text-[var(--pb-ink-muted)]">({existingReturn.reason})</span>
                             </div>
                           )}
@@ -675,33 +781,95 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                             <form
                               onSubmit={async (e) => {
                                 e.preventDefault();
-                                await onRequestReturn(o.id, returnReason, returnDetails.trim());
+                                setReturnErr(null);
+                                const idToken = firebaseUser ? await firebaseUser.getIdToken().catch(() => null) : null;
+                                const serverRes = await submitReturnClaimApi(
+                                  {
+                                    orderCode: o.id,
+                                    reason: returnReason,
+                                    resolutionType: returnResolution,
+                                    details: returnDetails.trim(),
+                                    photoUrl: returnPhotoUrl || undefined,
+                                    guestToken: o.guestTrackingToken,
+                                  },
+                                  idToken,
+                                );
+                                if (!serverRes.ok) {
+                                  setReturnErr(serverRes.error);
+                                  return;
+                                }
+                                await onRequestReturn(
+                                  o.id,
+                                  returnReason,
+                                  returnDetails.trim(),
+                                  returnPhotoUrl || undefined,
+                                  returnResolution,
+                                );
                                 setReturnOrderCode(null);
                                 setReturnDetails('');
+                                setReturnPhotoUrl('');
                               }}
-                              className="pt-2 border-t border-[var(--pb-border)] space-y-2 text-xs"
+                              className="pt-2 border-t border-[var(--pb-border)] space-y-2.5 text-xs"
                             >
-                              <select
-                                value={returnReason}
-                                onChange={(e) => setReturnReason(e.target.value as ReturnRequest['reason'])}
-                                className="w-full rounded-[var(--radius-element)] border border-[var(--color-border-control)] bg-[var(--pb-surface-solid)] px-2.5 py-2 text-xs"
-                              >
-                                <option value="Damaged Plant">Damaged Plant</option>
-                                <option value="Wrong Item">Wrong Item</option>
-                                <option value="Delayed Delivery">Delayed Delivery</option>
-                                <option value="Changed Mind">Changed Mind</option>
-                                <option value="Other">Other</option>
-                              </select>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <select
+                                  value={returnReason}
+                                  onChange={(e) => setReturnReason(e.target.value as ReturnRequest['reason'])}
+                                  aria-label="Issue reason"
+                                  className="w-full min-h-[38px] rounded-[var(--radius-element)] border border-[var(--color-border-control)] bg-[var(--pb-surface-solid)] px-2.5 py-1.5 text-xs"
+                                >
+                                  <option value="Damaged Plant">Damaged Plant in Transit</option>
+                                  <option value="Wrong Item">Wrong Plant / Pot</option>
+                                  <option value="Delayed Delivery">Delayed Delivery</option>
+                                  <option value="Changed Mind">Changed Mind</option>
+                                  <option value="Other">Other</option>
+                                </select>
+                                <select
+                                  value={returnResolution}
+                                  onChange={(e) => setReturnResolution(e.target.value as 'Replacement' | 'Refund')}
+                                  aria-label="Preferred resolution"
+                                  className="w-full min-h-[38px] rounded-[var(--radius-element)] border border-[var(--color-border-control)] bg-[var(--pb-surface-solid)] px-2.5 py-1.5 text-xs"
+                                >
+                                  <option value="Replacement">Free Replacement Plant</option>
+                                  <option value="Refund">Refund to Payment Method</option>
+                                </select>
+                              </div>
+
                               <textarea
                                 rows={2}
                                 maxLength={500}
                                 value={returnDetails}
                                 onChange={(e) => setReturnDetails(e.target.value)}
-                                placeholder="Share a quick note about the issue (optional)"
+                                placeholder="Describe leaf/stem damage or delivery issue"
                                 className="w-full rounded-[var(--radius-element)] border border-[var(--color-border-control)] bg-[var(--pb-surface-solid)] px-2.5 py-2 text-xs"
                               />
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-[var(--radius-element)] border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] font-semibold cursor-pointer">
+                                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>{returnPhotoBusy ? 'Uploading…' : 'Upload Plant Photo (JPG/PNG ≤3MB)'}</span>
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    onChange={handleClaimPhotoChange}
+                                    className="sr-only"
+                                  />
+                                </label>
+                                {returnPhotoUrl && (
+                                  <img
+                                    src={returnPhotoUrl}
+                                    alt="Claim plant evidence preview"
+                                    width={48}
+                                    height={48}
+                                    className="w-10 h-10 rounded-lg object-cover border border-[var(--pb-border)]"
+                                  />
+                                )}
+                              </div>
+
+                              {returnErr && <p className="text-[var(--color-text-error)] font-semibold">{returnErr}</p>}
+
                               <div className="flex items-center gap-2">
-                                <Button type="submit" variant="primary" size="sm" label="Submit Request" />
+                                <Button type="submit" variant="primary" size="sm" isLoading={returnPhotoBusy} label="Submit Claim" />
                                 <Button variant="secondary" size="sm" label="Cancel" onClick={() => setReturnOrderCode(null)} />
                               </div>
                             </form>
@@ -711,13 +879,16 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                     })
                   )}
                   <p className="text-[11px] text-[var(--pb-ink-muted)] leading-relaxed">
-                    Order fulfillment stages are updated by Planet Bloom nursery staff.
+                    Damaged-in-transit live plants qualify for replacement or refund when reported with a photo within 48 hours of delivery.
                   </p>
                 </div>
               )}
 
               {tab === 'notifications' && (
                 <div className="space-y-3">
+                  <p className="text-[11px] text-[var(--pb-ink-muted)] leading-relaxed">
+                    Under India&apos;s DPDP Act 2023, optional Email/SMS/WhatsApp delivery alerts are opt-in only at checkout. You can revoke messaging consent anytime via our Grievance &amp; Privacy Desk.
+                  </p>
                   {notifications.length > 0 && (
                     <div className="flex justify-end">
                       <Button
@@ -842,8 +1013,8 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                   ) : (
                     <Banner
                       status="info"
-                      title="Signed in with Google"
-                      description="Password management is handled securely inside your Google Account settings."
+                      title="Signed in with Google / Mobile OTP"
+                      description="Credential management is handled securely inside your sign-in provider."
                     />
                   )}
 
