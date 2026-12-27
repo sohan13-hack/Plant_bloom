@@ -129,6 +129,7 @@ export interface SavedItem {
 
 export interface Order {
   id: string;
+  userId?: string;
   createdAt: string;
   items: CartItem[];
   itemsCount?: number;
@@ -191,6 +192,8 @@ export interface FeedbackEntry {
 }
 
 export interface QueryTicket {
+  id?: string;
+  userId?: string;
   ticketNumber: string;
   name: string;
   email: string;
@@ -198,6 +201,24 @@ export interface QueryTicket {
   message: string;
   createdAt: string;
   status: string;
+}
+
+export interface ReturnRequest {
+  id: string;
+  userId?: string;
+  orderCode: string;
+  reason: 'Damaged Plant' | 'Wrong Item' | 'Delayed Delivery' | 'Changed Mind' | 'Other';
+  details: string;
+  status: 'Requested' | 'Approved' | 'Refunded' | 'Rejected';
+  createdAt: string;
+}
+
+export interface CatalogOverride {
+  plantId: string;
+  stock: number;
+  price: number;
+  active: boolean;
+  updatedAt?: string;
 }
 
 export interface DemoUser {

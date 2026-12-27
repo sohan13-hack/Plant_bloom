@@ -2,6 +2,7 @@ import { User } from 'firebase/auth';
 import {
   Timestamp,
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
@@ -18,12 +19,14 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   CareReminder,
   CartItem,
+  CatalogOverride,
   DemoUser,
   FeedbackEntry,
   GardenPlant,
   Order,
   PotStyle,
   QueryTicket,
+  ReturnRequest,
   RoomType,
   SavedAddress,
   SavedItem,
@@ -864,4 +867,222 @@ export async function deleteAllUserCloudData(uid: string): Promise<void> {
     // Ignore if profile doc didn't exist yet
   }
 }
+
+const RETURN_REASONS = ['Damaged Plant', 'Wrong Item', 'Delayed Delivery', 'Changed Mind', 'Other'] as const;
+const RETURN_STATUSES = ['Requested', 'Approved', 'Refunded', 'Rejected'] as const;
+
+export async function createReturnRequestCloud(uid: string, req: ReturnRequest): Promise<void> {
+  const id = sanitizeId(req.id, 128);
+  const path = `users/${uid}/returns/${id}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'returns', id), {
+      userId: uid,
+      orderCode: sanitizeCode(req.orderCode, 32),
+      reason: pickEnum(req.reason, RETURN_REASONS, 'Other'),
+      details: clampStr(req.details, 0, 500, ''),
+      status: 'Requested',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function loadUserReturns(uid: string): Promise<ReturnRequest[]> {
+  const path = `users/${uid}/returns`;
+  try {
+    const snap = await getDocs(query(collection(db, path), where('userId', '==', uid), limit(30)));
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        userId: String(data.userId || uid),
+        orderCode: String(data.orderCode || ''),
+        reason: pickEnum(String(data.reason), RETURN_REASONS, 'Other'),
+        details: String(data.details ?? ''),
+        status: pickEnum(String(data.status), RETURN_STATUSES, 'Requested'),
+        createdAt: toIsoDate(data.createdAt),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function loadCatalogOverrides(): Promise<Record<string, CatalogOverride>> {
+  try {
+    const snap = await getDocs(query(collection(db, 'catalogOverrides'), limit(100)));
+    const map: Record<string, CatalogOverride> = {};
+    snap.docs.forEach((d) => {
+      const data = d.data();
+      map[d.id] = {
+        plantId: String(data.plantId || d.id),
+        stock: clampInt(Number(data.stock ?? 0), 0, 500),
+        price: clampNum(Number(data.price ?? 1), 1, 100000),
+        active: data.active !== false,
+        updatedAt: toIsoDate(data.updatedAt),
+      };
+    });
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+export async function saveCatalogOverride(ov: CatalogOverride): Promise<void> {
+  const plantId = sanitizeId(ov.plantId, 64);
+  const path = `catalogOverrides/${plantId}`;
+  try {
+    await setDoc(doc(db, 'catalogOverrides', plantId), {
+      plantId,
+      stock: clampInt(ov.stock, 0, 500),
+      price: clampNum(ov.price, 1, 100000),
+      active: Boolean(ov.active),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function adminLoadAllOrders(): Promise<Order[]> {
+  const path = 'collectionGroup(orders)';
+  try {
+    const snap = await getDocs(query(collectionGroup(db, 'orders'), limit(50)));
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        const addr = (data.address ?? {}) as Record<string, unknown>;
+        return {
+          id: String(data.orderCode || d.id),
+          userId: String(data.userId || ''),
+          createdAt: toIsoDate(data.createdAt),
+          items: [],
+          itemsCount: Number(data.itemsCount) || 1,
+          itemsSummary: String(data.itemsSummary || ''),
+          total: Number(data.total) || 0,
+          discount: Number(data.discount) || 0,
+          couponCode: data.couponCode ? String(data.couponCode) : null,
+          address: {
+            fullName: String(addr.fullName ?? ''),
+            phone: String(addr.phone ?? ''),
+            pincode: String(addr.pincode ?? '721101'),
+            city: String(addr.city ?? ''),
+            street: String(addr.street ?? ''),
+          },
+          paymentMethod: pickEnum(String(data.paymentMethod), PAYMENTS, 'UPI'),
+          stage: clampInt(Number(data.stage ?? 0), 0, 4),
+        };
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function adminUpdateOrderStage(userId: string, orderId: string, nextStage: number): Promise<void> {
+  const uid = sanitizeId(userId, 128);
+  const oid = sanitizeId(orderId, 128);
+  const path = `users/${uid}/orders/${oid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'orders', oid), {
+      stage: clampInt(nextStage, 0, 4),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminLoadAllTickets(): Promise<QueryTicket[]> {
+  const path = 'collectionGroup(tickets)';
+  try {
+    const snap = await getDocs(query(collectionGroup(db, 'tickets'), limit(50)));
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        userId: String(data.userId || ''),
+        ticketNumber: String(data.ticketNumber || d.id),
+        name: String(data.name ?? ''),
+        email: String(data.email ?? ''),
+        category: String(data.category ?? 'General'),
+        message: String(data.message ?? ''),
+        createdAt: new Date(toIsoDate(data.createdAt)).toLocaleDateString('en-IN'),
+        status: String(data.status ?? 'Open'),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function adminUpdateTicketStatus(
+  userId: string,
+  ticketId: string,
+  status: 'Open' | 'In Review' | 'Resolved',
+): Promise<void> {
+  const uid = sanitizeId(userId, 128);
+  const tid = sanitizeId(ticketId, 128);
+  const path = `users/${uid}/tickets/${tid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'tickets', tid), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminLoadAllReturns(): Promise<ReturnRequest[]> {
+  const path = 'collectionGroup(returns)';
+  try {
+    const snap = await getDocs(query(collectionGroup(db, 'returns'), limit(50)));
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        userId: String(data.userId || ''),
+        orderCode: String(data.orderCode || ''),
+        reason: pickEnum(String(data.reason), RETURN_REASONS, 'Other'),
+        details: String(data.details ?? ''),
+        status: pickEnum(String(data.status), RETURN_STATUSES, 'Requested'),
+        createdAt: toIsoDate(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function adminUpdateReturnStatus(
+  userId: string,
+  returnId: string,
+  status: ReturnRequest['status'],
+): Promise<void> {
+  const uid = sanitizeId(userId, 128);
+  const rid = sanitizeId(returnId, 128);
+  const path = `users/${uid}/returns/${rid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'returns', rid), {
+      status: pickEnum(status, RETURN_STATUSES, 'Requested'),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteFeedback(feedbackId: string): Promise<void> {
+  const id = sanitizeId(feedbackId, 128);
+  const path = `feedback/${id}`;
+  try {
+    await deleteDoc(doc(db, 'feedback', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 

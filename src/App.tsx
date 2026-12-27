@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PLANTS } from './data/plants';
 import {
   CareReminder,
   CartItem,
+  CatalogOverride,
   DemoUser,
   FeedbackEntry,
   GardenPlant,
@@ -11,6 +12,7 @@ import {
   PlantCategory,
   PotStyle,
   QueryTicket,
+  ReturnRequest,
   RoomType,
   SavedAddress,
   SavedItem,
@@ -36,11 +38,13 @@ import { ChatHelper } from './components/ChatHelper';
 import { NotFoundView } from './components/NotFoundView';
 import { AuthModal } from './components/AuthModal';
 import { ProfileSection } from './components/ProfileSection';
+import { AdminPanel } from './components/AdminPanel';
+import { InvoiceModal } from './components/InvoiceModal';
 import { useFirebase } from './components/FirebaseProvider';
 import {
   addWishlistCloud,
-  advanceOrderStageCloud,
   createFeedbackCloud,
+  createReturnRequestCloud,
   createTicketCloud,
   deleteAddressCloud,
   deleteAllUserCloudData,
@@ -50,8 +54,10 @@ import {
   deleteReminderCloud,
   deleteSavedItem,
   generateShortCode,
+  loadCatalogOverrides,
   loadPublicFeedback,
   loadUserCloudData,
+  loadUserReturns,
   markNotificationReadCloud,
   placeOrderCloud,
   removeWishlistCloud,
@@ -159,6 +165,22 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<'login' | 'signup' | 'reset'>('login');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
+  const [returns, setReturns] = useState<ReturnRequest[]>([]);
+  const [catalogOverrides, setCatalogOverrides] = useState<Record<string, CatalogOverride>>({});
+
+  const isAdmin = Boolean(
+    firebaseUser?.emailVerified &&
+      firebaseUser.email?.toLowerCase() === 'santanu77jana@gmail.com',
+  );
+
+  const effectivePlants = useMemo(() => {
+    return PLANTS.filter((p) => catalogOverrides[p.id]?.active !== false).map((p) => {
+      const ov = catalogOverrides[p.id];
+      return ov ? { ...p, stock: ov.stock, price: ov.price } : p;
+    });
+  }, [catalogOverrides]);
 
   const [activeCategory, setActiveCategory] = useState<'All' | PlantCategory>('All');
   const [query, setQuery] = useState('');
@@ -235,7 +257,7 @@ export default function App() {
     }
   }, [authError, flashToast, clearAuthError]);
 
-  // Load public non-PII community feedback once on boot
+  // Load public non-PII community feedback & catalog stock/price overrides once on boot
   useEffect(() => {
     let active = true;
     loadPublicFeedback()
@@ -246,6 +268,11 @@ export default function App() {
       .catch(() => {
         // Fallback keeps local cached feedback notes
       });
+    loadCatalogOverrides()
+      .then((ov) => {
+        if (active) setCatalogOverrides(ov);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -313,6 +340,9 @@ export default function App() {
           setTickets(bundle.tickets);
           setAddresses(bundle.addresses);
           setNotifications(bundle.notifications);
+          void loadUserReturns(uid).then((r) => {
+            if (active) setReturns(r);
+          });
         }
         flashToast(`Cloud synced for ${bundle.profile?.name || firebaseUser.displayName || 'your account'}!`);
       } catch {
@@ -601,7 +631,7 @@ export default function App() {
         />
 
         <ShopSection
-          plants={PLANTS}
+          plants={effectivePlants}
           isNight={isNight}
           activeCategory={activeCategory}
           onCategoryChange={setActiveCategory}
@@ -884,16 +914,7 @@ export default function App() {
           }
           flashToast(`Order ${order.id} planted!`);
         }}
-        onAdvanceOrderStage={(orderId) => {
-          audioEngine.playPop();
-          const current = orders.find((o) => o.id === orderId);
-          setOrders((prev) =>
-            prev.map((o) => (o.id === orderId ? { ...o, stage: Math.min(4, o.stage + 1) } : o)),
-          );
-          if (firebaseUser && firebaseUser.emailVerified && current && current.stage < 4) {
-            void advanceOrderStageCloud(firebaseUser.uid, orderId, current.stage).catch(() => {});
-          }
-        }}
+        onViewInvoice={(o) => setInvoiceOrder(o)}
       />
 
       {/* Real Auth Modal (Email/Password + Google + Verification + Reset) */}
@@ -1021,10 +1042,58 @@ export default function App() {
         }}
         onSignedOut={() => {
           setUser(null);
+          setReturns([]);
+          setAdminOpen(false);
           flashToast('Signed out.');
         }}
         onFlash={flashToast}
+        isAdmin={isAdmin}
+        onOpenAdmin={() => setAdminOpen(true)}
+        returns={returns}
+        onViewInvoice={(o) => setInvoiceOrder(o)}
+        onRequestReturn={async (orderCode, reason, details) => {
+          const req: ReturnRequest = {
+            id: generateShortCode('RET', 10),
+            userId: firebaseUser?.uid,
+            orderCode,
+            reason,
+            details,
+            status: 'Requested',
+            createdAt: new Date().toISOString(),
+          };
+          setReturns((prev) => [req, ...prev]);
+          if (firebaseUser?.emailVerified) {
+            try {
+              await createReturnRequestCloud(firebaseUser.uid, req);
+            } catch {
+              flashToast('Return saved locally — cloud sync will retry.');
+              return;
+            }
+          }
+          flashToast(`Return request submitted for ${orderCode}.`);
+        }}
       />
+
+      {/* Admin Console (strictly gated by verified admin email + Firestore rules) */}
+      {isAdmin && (
+        <AdminPanel
+          open={adminOpen}
+          overrides={catalogOverrides}
+          feedbacks={feedbacks}
+          onClose={() => setAdminOpen(false)}
+          onOverrideSaved={(ov) =>
+            setCatalogOverrides((prev) => ({ ...prev, [ov.plantId]: ov }))
+          }
+          onFeedbackDeleted={(id) =>
+            setFeedbacks((prev) => prev.filter((f) => f.id !== id))
+          }
+          onViewInvoice={(o) => setInvoiceOrder(o)}
+          onFlash={flashToast}
+        />
+      )}
+
+      {/* Safe In-App Invoice Viewer & HTML Downloader */}
+      <InvoiceModal order={invoiceOrder} onClose={() => setInvoiceOrder(null)} />
 
       {/* Draggable Retro Desktop Pop-Up Windows */}
       {(Object.keys(windows) as WindowId[]).map((id) => {

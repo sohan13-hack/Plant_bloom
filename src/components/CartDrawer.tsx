@@ -49,7 +49,8 @@ interface CartDrawerProps {
   isEmailVerified?: boolean;
   onLogout: () => void;
   onPlaceOrder: (order: Order) => void;
-  onAdvanceOrderStage: (orderId: string) => void;
+  onAdvanceOrderStage?: (orderId: string) => void;
+  onViewInvoice?: (order: Order) => void;
 }
 
 const TRACK_STAGES = [
@@ -84,7 +85,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   isEmailVerified,
   onLogout,
   onPlaceOrder,
-  onAdvanceOrderStage,
+  onViewInvoice,
 }) => {
   const [step, setStep] = useState<'cart' | 'login' | 'address' | 'tracking'>('cart');
   const [couponInput, setCouponInput] = useState('');
@@ -774,15 +775,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 })}
               </div>
 
-              {trackedOrder.stage < 4 && (
-                <button
-                  type="button"
-                  onClick={() => onAdvanceOrderStage(trackedOrder.id)}
-                  className="w-full py-2.5 rounded-xl bg-forest-900 text-lime-neon dark:bg-lime-neon dark:text-forest-950 text-xs font-bold cursor-pointer"
-                >
-                  Simulate Next Growth Stage
-                </button>
-              )}
+              <div className="space-y-2 pt-1">
+                <p className="text-[11px] text-center text-[var(--pb-ink-muted)]">
+                  Order growth stages are updated by Planet Bloom nursery staff.
+                </p>
+                {onViewInvoice && (
+                  <button
+                    type="button"
+                    onClick={() => onViewInvoice(trackedOrder)}
+                    className="w-full py-2.5 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] text-xs font-bold hover:border-lime-neon cursor-pointer"
+                  >
+                    View / Download Invoice
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>

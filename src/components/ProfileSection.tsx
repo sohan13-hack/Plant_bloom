@@ -15,7 +15,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { DemoUser, Order, SavedAddress, UserNotification } from '../types';
+import { DemoUser, Order, ReturnRequest, SavedAddress, UserNotification } from '../types';
 import { formatINR } from '../utils/storage';
 import { isValidHttpsUrl, useFirebase } from './FirebaseProvider';
 
@@ -43,6 +43,15 @@ interface ProfileSectionProps {
   onDeleteAccountFlow: (currentPassword?: string) => Promise<{ ok: boolean; error?: string }>;
   onSignedOut: () => void;
   onFlash: (msg: string) => void;
+  isAdmin?: boolean;
+  onOpenAdmin?: () => void;
+  returns?: ReturnRequest[];
+  onRequestReturn?: (
+    orderCode: string,
+    reason: ReturnRequest['reason'],
+    details: string,
+  ) => Promise<void>;
+  onViewInvoice?: (order: Order) => void;
 }
 
 const STAGE_LABELS = ['Seed Planted', 'Sprouting', 'Moss Packed', 'On The Way', 'Bloomed!'];
@@ -79,6 +88,11 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   onDeleteAccountFlow,
   onSignedOut,
   onFlash,
+  isAdmin = false,
+  onOpenAdmin,
+  returns = [],
+  onRequestReturn,
+  onViewInvoice,
 }) => {
   const {
     firebaseUser,
@@ -113,6 +127,9 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   const [delConfirm, setDelConfirm] = useState('');
   const [delPass, setDelPass] = useState('');
   const [delErr, setDelErr] = useState<string | null>(null);
+  const [returnOrderCode, setReturnOrderCode] = useState<string | null>(null);
+  const [returnReason, setReturnReason] = useState<ReturnRequest['reason']>('Damaged Plant');
+  const [returnDetails, setReturnDetails] = useState('');
 
   useEffect(() => {
     if (open) {
@@ -328,6 +345,16 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               {label}
             </button>
           ))}
+          {isAdmin && onOpenAdmin && (
+            <button
+              type="button"
+              onClick={() => { onClose(); onOpenAdmin(); }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer bg-forest-900 text-lime-neon dark:bg-lime-neon/20 dark:text-lime-neon border border-lime-neon/40"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+              Admin
+            </button>
+          )}
         </div>
 
         {/* Body */}
@@ -595,30 +622,102 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                   No orders yet. Your botanical deliveries will appear here!
                 </div>
               ) : (
-                orders.map((o) => (
-                  <div key={o.id} className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-4 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="pb-font-pixel text-[10px] text-forest-700 dark:text-lime-neon">{o.id}</span>
-                      <span className="text-xs font-extrabold">{formatINR(o.total)}</span>
+                orders.map((o) => {
+                  const existingReturn = returns.find((r) => r.orderCode === o.id);
+                  return (
+                    <div key={o.id} className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-4 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="pb-font-pixel text-[10px] text-forest-700 dark:text-lime-neon">{o.id}</span>
+                        <span className="text-xs font-extrabold">{formatINR(o.total)}</span>
+                      </div>
+                      <p className="text-xs text-[var(--pb-ink-muted)] line-clamp-2">
+                        {o.itemsSummary || `${o.itemsCount ?? o.items.length} item(s)`}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                        <span className="font-bold">{STAGE_LABELS[o.stage] || 'Processing'} · {o.paymentMethod}</span>
+                        <div className="flex items-center gap-3">
+                          {onViewInvoice && (
+                            <button
+                              type="button"
+                              onClick={() => onViewInvoice(o)}
+                              className="underline font-bold cursor-pointer"
+                            >
+                              Invoice
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => { onClose(); onOpenCartTracker(); }}
+                            className="underline font-bold cursor-pointer"
+                          >
+                            Track
+                          </button>
+                          {onRequestReturn && !existingReturn && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReturnOrderCode(returnOrderCode === o.id ? null : o.id);
+                                setReturnDetails('');
+                              }}
+                              className="underline font-bold text-[var(--pb-ink-muted)] hover:text-[var(--pb-ink)] cursor-pointer"
+                            >
+                              Return
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {existingReturn && (
+                        <p className="text-[11px] rounded-xl bg-[var(--pb-surface-muted)] px-3 py-1.5 font-medium">
+                          Return status: <strong>{existingReturn.status}</strong> ({existingReturn.reason})
+                        </p>
+                      )}
+
+                      {onRequestReturn && returnOrderCode === o.id && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            await onRequestReturn(o.id, returnReason, returnDetails.trim());
+                            setReturnOrderCode(null);
+                            setReturnDetails('');
+                          }}
+                          className="pt-2 border-t border-[var(--pb-border)] space-y-2 text-xs"
+                        >
+                          <select
+                            value={returnReason}
+                            onChange={(e) => setReturnReason(e.target.value as ReturnRequest['reason'])}
+                            className="w-full rounded-lg border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] px-2.5 py-2 text-xs"
+                          >
+                            <option value="Damaged Plant">Damaged Plant</option>
+                            <option value="Wrong Item">Wrong Item</option>
+                            <option value="Delayed Delivery">Delayed Delivery</option>
+                            <option value="Changed Mind">Changed Mind</option>
+                            <option value="Other">Other</option>
+                          </select>
+                          <textarea
+                            rows={2}
+                            maxLength={500}
+                            value={returnDetails}
+                            onChange={(e) => setReturnDetails(e.target.value)}
+                            placeholder="Share a quick note about the issue (optional)"
+                            className="w-full rounded-lg border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] px-2.5 py-2 text-xs"
+                          />
+                          <div className="flex items-center gap-2">
+                            <button type="submit" className="px-3 py-1.5 rounded-lg bg-lime-neon text-forest-950 font-extrabold cursor-pointer">
+                              Submit Request
+                            </button>
+                            <button type="button" onClick={() => setReturnOrderCode(null)} className="px-3 py-1.5 rounded-lg border border-[var(--pb-border)] font-bold cursor-pointer">
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      )}
                     </div>
-                    <p className="text-xs text-[var(--pb-ink-muted)] line-clamp-2">
-                      {o.itemsSummary || `${o.itemsCount ?? o.items.length} item(s)`}
-                    </p>
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
-                      <span className="font-bold">{STAGE_LABELS[o.stage] || 'Processing'} · {o.paymentMethod}</span>
-                      <button
-                        type="button"
-                        onClick={() => { onClose(); onOpenCartTracker(); }}
-                        className="underline font-bold cursor-pointer"
-                      >
-                        Track order
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
               <p className="text-[11px] text-[var(--pb-ink-muted)] leading-relaxed">
-                Returns, invoices & server-verified order fulfillment arrive in Phases 3 & 4.
+                Order fulfillment stages are updated by Planet Bloom nursery staff.
               </p>
             </div>
           )}

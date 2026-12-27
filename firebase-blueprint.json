@@ -549,6 +549,34 @@
         }
       },
       "required": ["userId", "title", "body", "type", "read", "createdAt", "updatedAt"]
+    },
+    "ReturnRequestDoc": {
+      "title": "ReturnRequestDoc",
+      "description": "Customer return or refund request under /users/{userId}/returns/{returnId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderCode": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "reason": { "type": "string", "enum": ["Damaged Plant", "Wrong Item", "Delayed Delivery", "Changed Mind", "Other"] },
+        "details": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Requested", "Approved", "Refunded", "Rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orderCode", "reason", "details", "status", "createdAt", "updatedAt"]
+    },
+    "CatalogOverrideDoc": {
+      "title": "CatalogOverrideDoc",
+      "description": "Admin-managed live stock, price, and visibility override per plant.",
+      "type": "object",
+      "properties": {
+        "plantId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stock": { "type": "integer" },
+        "price": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["plantId", "stock", "price", "active", "updatedAt"]
     }
   },
   "firestore": {
@@ -563,6 +591,14 @@
     "/users/{userId}/notifications/{notifId}": {
       "schema": { "$ref": "#/entities/UserNotificationDoc" },
       "description": "Owner-only user notifications feed."
+    },
+    "/users/{userId}/returns/{returnId}": {
+      "schema": { "$ref": "#/entities/ReturnRequestDoc" },
+      "description": "Owner-created return/refund requests; status moderated only by admins."
+    },
+    "/catalogOverrides/{plantId}": {
+      "schema": { "$ref": "#/entities/CatalogOverrideDoc" },
+      "description": "Publicly readable stock/price/visibility overrides writable only by admins."
     },
     "/users/{userId}/cartItems/{itemId}": {
       "schema": { "$ref": "#/entities/CartItemDoc" },
