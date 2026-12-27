@@ -252,7 +252,7 @@ export const ParallaxSlides: React.FC<ParallaxSlidesProps> = ({
         </div>
       </div>
 
-      {/* Bottom 8-Slide Category Selector Strip */}
+      {/* Bottom 9-Slide Category Selector Strip */}
       <div className="relative z-10 mx-auto w-full max-w-[1380px] flex items-center gap-2 overflow-x-auto pb-no-scrollbar pt-4 border-t border-current/15">
         {FEATURED_SLIDES.map((s, idx) => {
           const active = idx === activeIndex;

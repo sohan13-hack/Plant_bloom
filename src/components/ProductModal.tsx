@@ -17,6 +17,7 @@ import {
 import { POT_OPTIONS, PLANTS } from '../data/plants';
 import { Plant, PlantReview, PotStyle } from '../types';
 import { formatINR } from '../utils/storage';
+import { checkPincodeApi } from '../utils/api';
 import { PlantMedia } from './BotanicalArt';
 
 interface ProductModalProps {
@@ -58,19 +59,22 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     (p) => p.id !== plant.id && (p.category === plant.category || p.regionId === plant.regionId),
   ).slice(0, 4);
 
-  const handleCheckPin = (e: React.FormEvent) => {
+  const handleCheckPin = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = pincode.trim();
     if (!/^[1-9]\d{5}$/.test(cleaned)) {
-      setPinStatus({ ok: false, msg: 'Enter a valid 6-digit Indian pincode (e.g. 560001).' });
+      setPinStatus({ ok: false, msg: 'Enter a valid 6-digit Indian pincode (e.g. 721101).' });
       return;
     }
-    const metro = ['1', '2', '4', '5', '6', '7'].includes(cleaned[0]);
+    setPinStatus({ ok: true, msg: 'Checking delivery availability…' });
+    const res = await checkPincodeApi(cleaned);
+    if (!res.ok) {
+      setPinStatus({ ok: false, msg: res.error });
+      return;
+    }
     setPinStatus({
-      ok: true,
-      msg: metro
-        ? `Moss-wrapped delivery to ${cleaned} in 2–4 days · Cash on Delivery available`
-        : `Safe delivery to ${cleaned} in 4–6 days · Cash on Delivery available`,
+      ok: res.data.serviceable,
+      msg: `${res.data.message} (${res.data.zone})`,
     });
   };
 

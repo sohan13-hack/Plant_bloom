@@ -18,13 +18,16 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   CareReminder,
   CartItem,
+  DemoUser,
   FeedbackEntry,
   GardenPlant,
   Order,
   PotStyle,
   QueryTicket,
   RoomType,
+  SavedAddress,
   SavedItem,
+  UserNotification,
 } from '../types';
 
 // Validation constants synchronized verbatim with firebase-blueprint.json & firestore.rules
@@ -48,6 +51,27 @@ const HEALTH_VALUES = ['Thriving', 'Happy', 'Thirsty', 'Needs Care'] as const;
 const REMINDER_TYPES = ['Water', 'Mist', 'Fertilise', 'Rotate'] as const;
 const REACTIONS = ['Wilted', 'Sprouting', 'Leafy', 'Budding', 'Blooming'] as const;
 const PAYMENTS = ['UPI', 'Card', 'COD'] as const;
+const ADDRESS_LABELS = ['Home', 'Work', 'Other'] as const;
+const NOTIF_TYPES = ['order', 'care', 'promo', 'account'] as const;
+
+export const generateShortCode = (prefix = 'PB', length = 8): string => {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(length);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i++) bytes[i] = (Date.now() + i * 31) % 256;
+  }
+  const suffix = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+  return `${prefix}-${suffix}`;
+};
+
+const safeHttpsPhoto = (raw: unknown): string => {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().slice(0, 500);
+  if (!trimmed) return '';
+  return trimmed.startsWith('https://') ? trimmed : '';
+};
 
 const sanitizeId = (raw: string, maxLen = 128): string => {
   const cleaned = raw.replace(ID_PATTERN, '_').slice(0, maxLen);
@@ -83,6 +107,7 @@ export const makeCartDocId = (plantId: string, potStyle: string): string =>
   sanitizeId(`${plantId}__${potStyle.toLowerCase().replace(/\s+/g, '_')}`, 128);
 
 export interface CloudUserBundle {
+  profile: DemoUser | null;
   cart: CartItem[];
   saved: SavedItem[];
   wishlist: string[];
@@ -90,10 +115,12 @@ export interface CloudUserBundle {
   reminders: CareReminder[];
   orders: Order[];
   tickets: QueryTicket[];
+  addresses: SavedAddress[];
+  notifications: UserNotification[];
   isNewAccount: boolean;
 }
 
-export async function upsertUserProfile(user: User, city = 'Raghurampur, West Bengal'): Promise<void> {
+export async function upsertUserProfile(user: User, city = 'Raghurampur, West Bengal'): Promise<DemoUser> {
   const path = `users/${user.uid}/private/profile`;
   try {
     const ref = doc(db, 'users', user.uid, 'private', 'profile');
@@ -101,6 +128,7 @@ export async function upsertUserProfile(user: User, city = 'Raghurampur, West Be
     const displayName = clampStr(user.displayName || 'Plant Lover', 1, 80, 'Plant Lover');
     const email = clampStr(user.email || 'user@planetbloom.in', 3, 120, 'user@planetbloom.in');
     const safeCity = clampStr(city, 1, 120, 'Raghurampur, West Bengal');
+    const photoUrl = safeHttpsPhoto(user.photoURL || '');
 
     if (!snap.exists()) {
       await setDoc(ref, {
@@ -108,23 +136,48 @@ export async function upsertUserProfile(user: User, city = 'Raghurampur, West Be
         displayName,
         email,
         city: safeCity,
+        photoUrl,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      return;
+      return { name: displayName, email, city: safeCity, photoUrl };
     }
 
     const existing = snap.data();
-    if (existing.displayName !== displayName || existing.email !== email) {
+    const nextCity = clampStr(String(existing.city || safeCity), 1, 120, safeCity);
+    const nextPhoto = safeHttpsPhoto(existing.photoUrl ?? photoUrl);
+    const nextName = clampStr(String(existing.displayName || displayName), 1, 80, displayName);
+    if (existing.email !== email) {
       await updateDoc(ref, {
-        displayName,
+        displayName: nextName,
         email,
-        city: clampStr(String(existing.city || safeCity), 1, 120, safeCity),
+        city: nextCity,
+        photoUrl: nextPhoto,
         updatedAt: serverTimestamp(),
       });
     }
+    return { name: nextName, email, city: nextCity, photoUrl: nextPhoto };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveUserProfileDetails(
+  uid: string,
+  details: { displayName: string; email: string; city: string; photoUrl: string },
+): Promise<void> {
+  const path = `users/${uid}/private/profile`;
+  try {
+    const ref = doc(db, 'users', uid, 'private', 'profile');
+    await updateDoc(ref, {
+      displayName: clampStr(details.displayName, 1, 80, 'Plant Lover'),
+      email: clampStr(details.email, 3, 120, 'user@planetbloom.in'),
+      city: clampStr(details.city, 1, 120, 'Raghurampur, West Bengal'),
+      photoUrl: safeHttpsPhoto(details.photoUrl),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -140,16 +193,39 @@ export async function loadUserCloudData(uid: string): Promise<CloudUserBundle> {
     }
   };
 
-  const [cartSnap, savedSnap, wishSnap, gardenSnap, remSnap, orderSnap, ticketSnap] =
-    await Promise.all([
-      fetchList('cartItems'),
-      fetchList('savedItems'),
-      fetchList('wishlist'),
-      fetchList('garden'),
-      fetchList('reminders'),
-      fetchList('orders'),
-      fetchList('tickets'),
-    ]);
+  const [
+    profileSnap,
+    cartSnap,
+    savedSnap,
+    wishSnap,
+    gardenSnap,
+    remSnap,
+    orderSnap,
+    ticketSnap,
+    addrSnap,
+    notifSnap,
+  ] = await Promise.all([
+    getDoc(doc(db, 'users', uid, 'private', 'profile')).catch(() => null),
+    fetchList('cartItems'),
+    fetchList('savedItems'),
+    fetchList('wishlist'),
+    fetchList('garden'),
+    fetchList('reminders'),
+    fetchList('orders'),
+    fetchList('tickets'),
+    fetchList('addresses'),
+    fetchList('notifications'),
+  ]);
+
+  const profileData = profileSnap && profileSnap.exists() ? profileSnap.data() : null;
+  const profile: DemoUser | null = profileData
+    ? {
+        name: String(profileData.displayName || 'Plant Lover'),
+        email: String(profileData.email || ''),
+        city: String(profileData.city || 'Raghurampur, West Bengal'),
+        photoUrl: safeHttpsPhoto(profileData.photoUrl),
+      }
+    : null;
 
   const cart: CartItem[] = cartSnap.docs.map((d) => {
     const data = d.data();
@@ -238,14 +314,56 @@ export async function loadUserCloudData(uid: string): Promise<CloudUserBundle> {
       };
     });
 
+  const addresses: SavedAddress[] = addrSnap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      label: pickEnum(String(data.label), ADDRESS_LABELS, 'Home'),
+      fullName: String(data.fullName ?? ''),
+      phone: String(data.phone ?? ''),
+      pincode: String(data.pincode ?? '721101'),
+      city: String(data.city ?? ''),
+      street: String(data.street ?? ''),
+      isDefault: Boolean(data.isDefault),
+      updatedAt: toIsoDate(data.updatedAt),
+    };
+  });
+
+  const notifications: UserNotification[] = notifSnap.docs
+    .map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        title: String(data.title ?? ''),
+        body: String(data.body ?? ''),
+        type: pickEnum(String(data.type), NOTIF_TYPES, 'account'),
+        read: Boolean(data.read),
+        createdAt: toIsoDate(data.createdAt),
+      };
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
   const isNewAccount =
     cart.length === 0 &&
     saved.length === 0 &&
     wishlist.length === 0 &&
     garden.length === 0 &&
-    orders.length === 0;
+    orders.length === 0 &&
+    addresses.length === 0;
 
-  return { cart, saved, wishlist, garden, reminders, orders, tickets, isNewAccount };
+  return {
+    profile,
+    cart,
+    saved,
+    wishlist,
+    garden,
+    reminders,
+    orders,
+    tickets,
+    addresses,
+    notifications,
+    isNewAccount,
+  };
 }
 
 export async function syncCartItem(uid: string, item: CartItem): Promise<void> {
@@ -645,3 +763,105 @@ export async function seedGuestDataToCloud(
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
+
+export async function syncAddressCloud(uid: string, addr: SavedAddress, isNew: boolean): Promise<void> {
+  const id = sanitizeId(addr.id, 128);
+  const path = `users/${uid}/addresses/${id}`;
+  const pincode = addr.pincode.replace(/\D/g, '').padEnd(6, '0').slice(0, 6);
+  try {
+    const ref = doc(db, 'users', uid, 'addresses', id);
+    const payload = {
+      userId: uid,
+      label: pickEnum(addr.label, ADDRESS_LABELS, 'Home'),
+      fullName: clampStr(addr.fullName, 1, 80, 'Customer'),
+      phone: clampStr(addr.phone, 6, 20, '9876543210'),
+      pincode,
+      city: clampStr(addr.city, 1, 100, 'Raghurampur, West Bengal'),
+      street: clampStr(addr.street, 1, 200, 'QQQP+78F Raghurampur, West Bengal'),
+      isDefault: Boolean(addr.isDefault),
+      updatedAt: serverTimestamp(),
+    };
+    if (isNew) {
+      await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
+    } else {
+      await updateDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteAddressCloud(uid: string, addrId: string): Promise<void> {
+  const id = sanitizeId(addrId, 128);
+  const path = `users/${uid}/addresses/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'addresses', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function syncNotificationCloud(uid: string, notif: UserNotification): Promise<void> {
+  const id = sanitizeId(notif.id, 128);
+  const path = `users/${uid}/notifications/${id}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'notifications', id), {
+      userId: uid,
+      title: clampStr(notif.title, 1, 100, 'Update'),
+      body: clampStr(notif.body, 1, 300, 'Planet Bloom update'),
+      type: pickEnum(notif.type, NOTIF_TYPES, 'account'),
+      read: Boolean(notif.read),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function markNotificationReadCloud(uid: string, notifId: string): Promise<void> {
+  const id = sanitizeId(notifId, 128);
+  const path = `users/${uid}/notifications/${id}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'notifications', id), {
+      read: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteNotificationCloud(uid: string, notifId: string): Promise<void> {
+  const id = sanitizeId(notifId, 128);
+  const path = `users/${uid}/notifications/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'notifications', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteAllUserCloudData(uid: string): Promise<void> {
+  // Note: Orders are intentionally non-deletable by clients per firestore.rules audit lock.
+  const deletableSubs = ['cartItems', 'savedItems', 'wishlist', 'garden', 'reminders', 'tickets', 'addresses', 'notifications'];
+  for (const sub of deletableSubs) {
+    const path = `users/${uid}/${sub}`;
+    try {
+      const snap = await getDocs(query(collection(db, 'users', uid, sub), where('userId', '==', uid), limit(50)));
+      if (!snap.empty) {
+        const batch = writeBatch(db);
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+    } catch {
+      // Best-effort cleanup during account deletion
+    }
+  }
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'private', 'profile'));
+  } catch {
+    // Ignore if profile doc didn't exist yet
+  }
+}
+

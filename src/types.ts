@@ -96,19 +96,6 @@ export interface Plant {
   reviews: PlantReview[];
 }
 
-export interface GlobeRegion {
-  id: string;
-  name: string;
-  subtitle: string;
-  lat: number;
-  lng: number;
-  climate: string;
-  rainfall: string;
-  funFact: string;
-  markerColor: string;
-  nativePlantIds: string[];
-}
-
 export interface SlideItem {
   id: string;
   title: string;
@@ -217,6 +204,28 @@ export interface DemoUser {
   name: string;
   email: string;
   city: string;
+  photoUrl?: string;
+}
+
+export interface SavedAddress {
+  id: string;
+  label: 'Home' | 'Work' | 'Other';
+  fullName: string;
+  phone: string;
+  pincode: string;
+  city: string;
+  street: string;
+  isDefault: boolean;
+  updatedAt?: string;
+}
+
+export interface UserNotification {
+  id: string;
+  title: string;
+  body: string;
+  type: 'order' | 'care' | 'promo' | 'account';
+  read: boolean;
+  createdAt: string;
 }
 
 export type WindowId = 'wishlist' | 'orders' | 'minigame' | 'stickers';

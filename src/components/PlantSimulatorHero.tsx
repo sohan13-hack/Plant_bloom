@@ -213,7 +213,7 @@ export const PlantSimulatorHero: React.FC<PlantSimulatorHeroProps> = ({
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    container.innerHTML = '';
+    container.replaceChildren();
     container.appendChild(renderer.domElement);
 
     const onLost = (e: Event) => {
@@ -316,11 +316,31 @@ export const PlantSimulatorHero: React.FC<PlantSimulatorHeroProps> = ({
     plantRoot.position.y = 1.3;
     scene.add(plantRoot);
 
-    const buildPlantMesh = (sp: SimSpecies) => {
+    const disposePlantTree = () => {
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
+      plantRoot.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+            disposedGeos.add(obj.geometry);
+            obj.geometry.dispose();
+          }
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => {
+            if (m && !disposedMats.has(m)) {
+              disposedMats.add(m);
+              m.dispose();
+            }
+          });
+        }
+      });
       while (plantRoot.children.length > 0) {
-        const ch = plantRoot.children[0];
-        plantRoot.remove(ch);
+        plantRoot.remove(plantRoot.children[0]);
       }
+    };
+
+    const buildPlantMesh = (sp: SimSpecies) => {
+      disposePlantTree();
       const cfg = SPECIES_LIST.find((s) => s.id === sp) ?? SPECIES_LIST[0];
       const trunkMat = new THREE.MeshStandardMaterial({ color: cfg.trunkColor, roughness: 0.86 });
       const leafMat = new THREE.MeshStandardMaterial({ color: cfg.leafColor, roughness: 0.56 });
@@ -662,6 +682,7 @@ export const PlantSimulatorHero: React.FC<PlantSimulatorHeroProps> = ({
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('webglcontextlost', onLost);
       controls.dispose();
+      disposePlantTree();
       starGeo.dispose();
       starMat.dispose();
       potMat.dispose();

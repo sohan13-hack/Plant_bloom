@@ -261,7 +261,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Where is my cart, wishlist, and garden tracker saved?',
-    a: 'Everything persists privately right in your browser using localStorage—no real payments or accounts are charged.',
+    a: 'Sign in with Google to sync your cart, wishlist, orders, and garden tracker with Firebase Cloud Firestore. While browsing as a guest, items stay in your browser using localStorage. Checkout is currently in demo/test mode with no real money charged yet.',
   },
 ];
 

@@ -1,4 +1,4 @@
-import { GlobeRegion, Plant, PotStyle, SlideItem } from '../types';
+import { Plant, PotStyle, SlideItem } from '../types';
 
 export const IMG_MONSTERA = '/src/assets/images/monstera_deliciosa_1798371956693.jpg';
 export const IMG_PINK_PRINCESS = '/src/assets/images/rare_pink_princess_1798371957941.jpg';
@@ -1221,93 +1221,6 @@ export const PLANTS: Plant[] = [
     reviews: [
       r('Rajesh Kumar', 'Siliguri', 5, '8 days ago', 'Fresh green leaves and sturdy grafted stem.', 'rev-ms1'),
     ],
-  },
-];
-
-export const GLOBE_REGIONS: GlobeRegion[] = [
-  {
-    id: 'amazon',
-    name: 'Amazon Rainforest',
-    subtitle: 'South America · Tropical Canopy',
-    lat: -4,
-    lng: -60,
-    climate: 'Warm & Humid (24°C – 31°C)',
-    rainfall: '2,300+ mm / year',
-    funFact: 'Home to 10% of all known plant species on Earth, including fenestrated giants.',
-    markerColor: '#C6FF3D',
-    nativePlantIds: ['monstera-deliciosa', 'pink-princess-philo', 'peace-lily', 'calathea-orbifolia'],
-  },
-  {
-    id: 'himalaya',
-    name: 'India & Himalayas',
-    subtitle: 'South Asia · Monsoon & Alpine',
-    lat: 22,
-    lng: 79,
-    climate: 'Tropical Monsoon to Cool Misty Hills',
-    rainfall: '1,200 – 2,800 mm / year',
-    funFact: 'Tulsi, Mogra, and Burgundy Rubber trees all trace deep cultural roots across India.',
-    markerColor: '#FF7FA8',
-    nativePlantIds: ['tulsi-holy-basil', 'rubber-plant-burgundy', 'hibiscus-sunset-bloom', 'mogra-jasmine'],
-  },
-  {
-    id: 'sea',
-    name: 'Southeast Asia',
-    subtitle: 'Indo-Malaya · Cloud Forests',
-    lat: 10,
-    lng: 106,
-    climate: 'Equatorial Steam & Dappled Light',
-    rainfall: '2,000+ mm / year',
-    funFact: 'Epiphytic orchids and trailing pothos climb ancient trunks purely for filtered sun.',
-    markerColor: '#C8B6FF',
-    nativePlantIds: ['golden-pothos', 'sunset-orchid', 'alocasia-polly'],
-  },
-  {
-    id: 'desert',
-    name: 'Sonoran & Mexican Desert',
-    subtitle: 'North America · Arid Plateaus',
-    lat: 24,
-    lng: -104,
-    climate: 'Hot Sunny Days & Cool Nights',
-    rainfall: '180 – 350 mm / year',
-    funFact: 'Succulents wear powdery pastel wax coats to reflect harsh UV rays and lock in moisture.',
-    markerColor: '#FFD166',
-    nativePlantIds: ['echeveria-lilacina', 'bunny-ear-cactus', 'aloe-vera-barbadensis', 'marigold-genda-bundle'],
-  },
-  {
-    id: 'med',
-    name: 'Mediterranean Basin',
-    subtitle: 'Southern Europe · Sunlit Coast',
-    lat: 40,
-    lng: 14,
-    climate: 'Dry Warm Summers & Crisp Winters',
-    rainfall: '450 – 750 mm / year',
-    funFact: 'Aromatic oils in lavender and rosemary help leaves conserve water under sea breezes.',
-    markerColor: '#C8B6FF',
-    nativePlantIds: ['english-lavender', 'rosemary-herb', 'peppermint-pot'],
-  },
-  {
-    id: 'africa',
-    name: 'Madagascar & Southern Africa',
-    subtitle: 'Africa · Savanna & Rainforest',
-    lat: -18,
-    lng: 28,
-    climate: 'Bright Sun & Seasonal Dry Spells',
-    rainfall: '400 – 1,100 mm / year',
-    funFact: 'Source of the sturdiest houseplants ever—Snake Plant, ZZ, Jade, and String of Pearls.',
-    markerColor: '#C6FF3D',
-    nativePlantIds: ['snake-plant-laurentii', 'zz-raven-plant', 'jade-lucky-crassula', 'bird-of-paradise'],
-  },
-  {
-    id: 'eastasia',
-    name: 'East Asian Mist',
-    subtitle: 'Japan & Okinawa · Temperate Grove',
-    lat: 33,
-    lng: 130,
-    climate: 'Gentle Four-Season Humidity',
-    rainfall: '1,400 mm / year',
-    funFact: 'Centuries-old bonsai traditions celebrate patience, calm focus, and seasonal cycles.',
-    markerColor: '#FF7FA8',
-    nativePlantIds: ['ficus-microcarpa-bonsai', 'lucky-bamboo-tower'],
   },
 ];
 

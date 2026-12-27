@@ -27,6 +27,11 @@
           "minLength": 1,
           "maxLength": 120
         },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^(|https://.*)$"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -450,12 +455,114 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SavedAddressDoc": {
+      "title": "SavedAddressDoc",
+      "description": "Private customer delivery address isolated under /users/{userId}/addresses/{addressId}.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "enum": ["Home", "Work", "Other"]
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20
+        },
+        "pincode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "street": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "label", "fullName", "phone", "pincode", "city", "street", "isDefault", "createdAt", "updatedAt"]
+    },
+    "UserNotificationDoc": {
+      "title": "UserNotificationDoc",
+      "description": "Owner-only notification item stored under /users/{userId}/notifications/{notifId}.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "type": {
+          "type": "string",
+          "enum": ["order", "care", "promo", "account"]
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "title", "body", "type", "read", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}/private/{docId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Owner-only private profile document (docId: profile) isolating email and city PII."
+      "description": "Owner-only private profile document (docId: profile) isolating email, city, and optional https photoUrl PII."
+    },
+    "/users/{userId}/addresses/{addressId}": {
+      "schema": { "$ref": "#/entities/SavedAddressDoc" },
+      "description": "Owner-only saved delivery addresses."
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotificationDoc" },
+      "description": "Owner-only user notifications feed."
     },
     "/users/{userId}/cartItems/{itemId}": {
       "schema": { "$ref": "#/entities/CartItemDoc" },

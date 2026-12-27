@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
   CheckCircle2,
   Minus,
   Plus,
+  ShieldCheck,
   ShoppingBag,
   Sprout,
   Tag,
@@ -13,7 +14,14 @@ import {
   X,
 } from 'lucide-react';
 import { COUPONS, PLANTS } from '../data/plants';
-import { CartItem, DemoUser, Order, SavedItem } from '../types';
+import { CartItem, DemoUser, Order, SavedAddress, SavedItem } from '../types';
+import {
+  QuoteApiResponse,
+  fetchServerQuote,
+  reportClientError,
+  verifyOrderWithServer,
+} from '../utils/api';
+import { generateShortCode } from '../utils/cloudSync';
 import { formatINR } from '../utils/storage';
 import { PlantMedia } from './BotanicalArt';
 
@@ -33,8 +41,12 @@ interface CartDrawerProps {
   onRemoveSaved: (savedItem: SavedItem) => void;
   onLogin: (user: DemoUser) => void;
   onGoogleSignIn?: () => Promise<boolean>;
+  onOpenAuth?: (tab?: 'login' | 'signup') => void;
+  onOpenProfile?: () => void;
+  defaultAddress?: SavedAddress | null;
   authBusy?: boolean;
   isCloudSignedIn?: boolean;
+  isEmailVerified?: boolean;
   onLogout: () => void;
   onPlaceOrder: (order: Order) => void;
   onAdvanceOrderStage: (orderId: string) => void;
@@ -64,8 +76,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onRemoveSaved,
   onLogin,
   onGoogleSignIn,
+  onOpenAuth,
+  onOpenProfile,
+  defaultAddress,
   authBusy,
   isCloudSignedIn,
+  isEmailVerified,
   onLogout,
   onPlaceOrder,
   onAdvanceOrderStage,
@@ -75,37 +91,99 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
   const [couponMsg, setCouponMsg] = useState<string | null>(null);
 
-  const [loginName, setLoginName] = useState(user?.name || '');
-  const [loginEmail, setLoginEmail] = useState(user?.email || '');
   const [address, setAddress] = useState({
-    fullName: user?.name || '',
-    phone: '9876543210',
-    pincode: '721101',
-    city: 'Raghurampur, West Bengal',
-    street: 'QQQP+78F Raghurampur, West Bengal',
+    fullName: defaultAddress?.fullName || user?.name || '',
+    phone: defaultAddress?.phone || '',
+    pincode: defaultAddress?.pincode || '',
+    city: defaultAddress?.city || user?.city || 'Raghurampur, West Bengal',
+    street: defaultAddress?.street || '',
   });
   const [payMethod, setPayMethod] = useState<'UPI' | 'Card' | 'COD'>('UPI');
   const [latestOrderId, setLatestOrderId] = useState<string | null>(null);
+  const [serverQuote, setServerQuote] = useState<QuoteApiResponse | null>(null);
+  const [quoteBusy, setQuoteBusy] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [submitBusy, setSubmitBusy] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || cart.length === 0) {
+      setServerQuote(null);
+      setQuoteError(null);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setQuoteBusy(true);
+      const res = await fetchServerQuote(cart, appliedCoupon);
+      if (!active) return;
+      setQuoteBusy(false);
+      if (res.ok) {
+        setServerQuote(res.data);
+        setQuoteError(null);
+      } else {
+        setServerQuote(null);
+        setQuoteError(res.network ? null : res.error);
+      }
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [open, cart, appliedCoupon]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (defaultAddress) {
+      setAddress({
+        fullName: defaultAddress.fullName,
+        phone: defaultAddress.phone,
+        pincode: defaultAddress.pincode,
+        city: defaultAddress.city,
+        street: defaultAddress.street,
+      });
+    } else if (user) {
+      setAddress((prev) => ({
+        ...prev,
+        fullName: prev.fullName || user.name,
+        city: prev.city || user.city,
+      }));
+    }
+  }, [open, defaultAddress, user]);
+
+  useEffect(() => {
+    if (step === 'login' && isCloudSignedIn && isEmailVerified) {
+      setStep('address');
+    }
+  }, [step, isCloudSignedIn, isEmailVerified]);
 
   if (!open) return null;
 
-  const subtotal = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
-  const mrpTotal = cart.reduce((acc, item) => {
+  const localSubtotal = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
+  const localMrpTotal = cart.reduce((acc, item) => {
     const p = PLANTS.find((x) => x.id === item.plantId);
     const extra = item.unitPrice - (p?.price ?? item.unitPrice);
     return acc + ((p?.originalPrice ?? item.unitPrice) + extra) * item.quantity;
   }, 0);
-  const productDiscount = Math.max(0, mrpTotal - subtotal);
+  const localProductDiscount = Math.max(0, localMrpTotal - localSubtotal);
 
   const couponObj = COUPONS.find((c) => c.code === appliedCoupon);
-  const couponDiscount =
-    couponObj && subtotal >= couponObj.minCart
+  const localCouponDiscount =
+    couponObj && localSubtotal >= couponObj.minCart
       ? couponObj.type === 'percent'
-        ? Math.round((subtotal * couponObj.value) / 100)
+        ? Math.round((localSubtotal * couponObj.value) / 100)
         : couponObj.value
       : 0;
-  const deliveryFee = subtotal === 0 || subtotal >= 999 ? 0 : 79;
-  const grandTotal = Math.max(0, subtotal - couponDiscount + deliveryFee);
+
+  const localDeliveryFee = localSubtotal === 0 || localSubtotal >= 999 ? 0 : 79;
+  const localGrandTotal = Math.max(0, localSubtotal - localCouponDiscount + localDeliveryFee);
+
+  const mrpTotal = serverQuote?.mrpTotal ?? localMrpTotal;
+  const subtotal = serverQuote?.subtotal ?? localSubtotal;
+  const productDiscount = serverQuote?.productDiscount ?? localProductDiscount;
+  const couponDiscount = serverQuote?.couponDiscount ?? localCouponDiscount;
+  const deliveryFee = serverQuote?.deliveryFee ?? localDeliveryFee;
+  const grandTotal = serverQuote?.grandTotal ?? localGrandTotal;
 
   const handleApplyCoupon = (codeRaw?: string) => {
     const code = (codeRaw ?? couponInput).trim().toUpperCase();
@@ -120,29 +198,79 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
     setAppliedCoupon(code);
     setCouponInput(code);
-    setCouponMsg(`${code} applied!`);
+    setCouponMsg(`${code} applied — verifying total with server…`);
   };
 
   const handleCheckoutClick = () => {
-    if (!user) setStep('login');
+    setCheckoutError(null);
+    if (quoteError) {
+      setCouponMsg(quoteError);
+      return;
+    }
+    if (!isCloudSignedIn || !isEmailVerified) setStep('login');
     else setStep('address');
   };
 
-  const handleConfirmOrder = (e: React.FormEvent) => {
+  const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    const newOrder: Order = {
-      id: `PB-${Math.floor(100000 + Math.random() * 899999)}`,
-      createdAt: new Date().toISOString(),
-      items: [...cart],
-      total: grandTotal,
-      discount: productDiscount + couponDiscount,
+    setCheckoutError(null);
+    setSubmitBusy(true);
+
+    const verified = await verifyOrderWithServer({
+      items: cart,
       couponCode: appliedCoupon,
-      address,
       paymentMethod: payMethod,
+      address,
+      quoteSignature: serverQuote?.quoteSignature,
+      quoteExpiresAt: serverQuote?.quoteExpiresAt,
+    });
+
+    setSubmitBusy(false);
+
+    if (!verified.ok) {
+      if (verified.network) {
+        // Explicit degraded fallback only if API host is unreachable (e.g. static deploy)
+        reportClientError('order_verify_offline', verified.error);
+        const fallbackOrder: Order = {
+          id: generateShortCode('PB', 8),
+          createdAt: new Date().toISOString(),
+          items: [...cart],
+          total: grandTotal,
+          discount: productDiscount + couponDiscount,
+          couponCode: appliedCoupon,
+          address,
+          paymentMethod: payMethod,
+          stage: 0,
+        };
+        onPlaceOrder(fallbackOrder);
+        setLatestOrderId(fallbackOrder.id);
+        setAppliedCoupon(null);
+        setCouponMsg(null);
+        setStep('tracking');
+        return;
+      }
+      setCheckoutError(verified.error);
+      return;
+    }
+
+    const authoritativeOrder: Order = {
+      id: verified.data.orderId,
+      createdAt: verified.data.createdAt,
+      items: verified.data.quote.items.map((i) => ({
+        plantId: i.plantId,
+        potStyle: i.potStyle,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+      })),
+      total: verified.data.quote.grandTotal,
+      discount: verified.data.quote.productDiscount + verified.data.quote.couponDiscount,
+      couponCode: verified.data.quote.couponCode,
+      address: verified.data.address,
+      paymentMethod: verified.data.paymentMethod,
       stage: 0,
     };
-    onPlaceOrder(newOrder);
-    setLatestOrderId(newOrder.id);
+    onPlaceOrder(authoritativeOrder);
+    setLatestOrderId(authoritativeOrder.id);
     setAppliedCoupon(null);
     setCouponMsg(null);
     setStep('tracking');
@@ -426,10 +554,28 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
           {step === 'login' && (
             <div className="space-y-4">
-              <p className="text-xs text-[var(--pb-ink-muted)] leading-relaxed">
-                Sign in with Google to save your cart, wishlist, garden tracker, and orders across devices.
-              </p>
-              {onGoogleSignIn && (
+              <div className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-4 space-y-2">
+                <p className="inline-flex items-center gap-1.5 text-xs font-extrabold text-forest-700 dark:text-lime-neon">
+                  <ShieldCheck className="w-4 h-4" /> Real Account Required for Orders
+                </p>
+                <p className="text-xs text-[var(--pb-ink-muted)] leading-relaxed">
+                  {isCloudSignedIn && !isEmailVerified
+                    ? 'Your email is signed in but not verified yet. Verify your inbox link first so your order syncs securely to the cloud.'
+                    : 'Sign in with Email/Password or Google to protect your delivery address, order history, and wishlist.'}
+                </p>
+              </div>
+
+              {onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth(isCloudSignedIn && !isEmailVerified ? 'login' : 'login')}
+                  className="w-full py-3 rounded-xl bg-lime-neon text-forest-950 font-extrabold text-sm cursor-pointer hover:brightness-95"
+                >
+                  {isCloudSignedIn && !isEmailVerified ? 'Verify Email to Continue' : 'Sign In with Email or Password'}
+                </button>
+              )}
+
+              {onGoogleSignIn && !isCloudSignedIn && (
                 <button
                   type="button"
                   disabled={authBusy}
@@ -437,62 +583,34 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     const ok = await onGoogleSignIn();
                     if (ok) setStep('address');
                   }}
-                  className="w-full py-3 rounded-xl bg-lime-neon text-forest-950 font-extrabold text-sm cursor-pointer hover:brightness-95 disabled:opacity-60"
+                  className="w-full py-2.5 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] text-[var(--pb-ink)] font-bold text-sm cursor-pointer hover:border-lime-neon disabled:opacity-60"
                 >
                   {authBusy ? 'Signing in…' : 'Continue with Google'}
                 </button>
               )}
-              <div className="text-center text-[11px] text-[var(--pb-ink-muted)]">or continue with a guest checkout</div>
-              <button
-                type="button"
-                onClick={() => {
-                  const demo = { name: 'Maya Sharma', email: 'maya@planetbloom.in', city: 'Raghurampur, West Bengal' };
-                  onLogin(demo);
-                  setAddress((a) => ({ ...a, fullName: demo.name, city: demo.city }));
-                  setStep('address');
-                }}
-                className="w-full py-2.5 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] text-[var(--pb-ink)] font-bold text-xs cursor-pointer hover:border-lime-neon"
-              >
-                Continue as Guest (Maya Sharma)
-              </button>
-              <div className="text-center text-[11px] text-[var(--pb-ink-muted)]">or enter your name</div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const demo = {
-                    name: loginName.trim() || 'Guest Sprout',
-                    email: loginEmail.trim() || 'guest@planetbloom.in',
-                    city: address.city,
-                  };
-                  onLogin(demo);
-                  setAddress((a) => ({ ...a, fullName: demo.name }));
-                  setStep('address');
-                }}
-                className="space-y-3"
-              >
-                <input
-                  type="text"
-                  required
-                  value={loginName}
-                  onChange={(e) => setLoginName(e.target.value)}
-                  placeholder="Your name"
-                  className="w-full rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] px-3.5 py-2.5 text-sm"
-                />
-                <input
-                  type="email"
-                  required
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] px-3.5 py-2.5 text-sm"
-                />
+
+              {onOpenAuth && !isCloudSignedIn && (
+                <p className="text-center text-xs text-[var(--pb-ink-muted)]">
+                  New to Planet Bloom?{' '}
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('signup')}
+                    className="font-bold text-[var(--pb-ink)] underline hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer"
+                  >
+                    Create a free account
+                  </button>
+                </p>
+              )}
+
+              {isCloudSignedIn && onOpenProfile && (
                 <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl bg-forest-900 text-cream font-bold text-sm cursor-pointer"
+                  type="button"
+                  onClick={onOpenProfile}
+                  className="w-full py-2.5 rounded-xl border border-[var(--pb-border)] text-xs font-bold cursor-pointer hover:border-lime-neon"
                 >
-                  Save & Continue to Address
+                  Open Account & Profile
                 </button>
-              </form>
+              )}
             </div>
           )}
 
@@ -538,7 +656,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               />
 
               <div className="space-y-2">
-                <p className="text-xs font-bold">Payment Method (demo — no charge)</p>
+                <p className="text-xs font-bold">Payment Method (test / demo mode — no real charge yet)</p>
                 <div className="grid grid-cols-3 gap-2">
                   {(['UPI', 'Card', 'COD'] as const).map((m) => (
                     <button
@@ -557,16 +675,35 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[var(--pb-surface-muted)]/60 p-3 flex justify-between text-sm font-extrabold tabular-nums">
-                <span>Order Total</span>
+              {checkoutError && (
+                <p
+                  role="alert"
+                  className="text-xs rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-200 px-3 py-2"
+                >
+                  {checkoutError}
+                </p>
+              )}
+
+              <div className="rounded-xl bg-[var(--pb-surface-muted)]/60 p-3 flex justify-between items-center text-sm font-extrabold tabular-nums">
+                <span>
+                  Order Total{' '}
+                  {serverQuote && (
+                    <span className="ml-1 text-[10px] font-bold text-forest-700 dark:text-lime-neon">
+                      (server verified)
+                    </span>
+                  )}
+                </span>
                 <span>{formatINR(grandTotal)}</span>
               </div>
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-lime-neon text-forest-950 font-extrabold text-sm cursor-pointer hover:brightness-95"
+                disabled={submitBusy || quoteBusy}
+                className="w-full py-3 rounded-xl bg-lime-neon text-forest-950 font-extrabold text-sm cursor-pointer hover:brightness-95 disabled:opacity-60"
               >
-                Place Demo Order · {formatINR(grandTotal)}
+                {submitBusy
+                  ? 'Verifying Order…'
+                  : `Place Test Order · ${formatINR(grandTotal)}`}
               </button>
             </form>
           )}

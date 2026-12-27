@@ -1,18 +1,85 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  EmailAuthProvider,
   User,
+  createUserWithEmailAndPassword,
+  deleteUser,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
+  updateProfile,
 } from 'firebase/auth';
 import { auth, googleProvider, testConnection } from '../firebase';
+
+export function isValidHttpsUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  if (trimmed.length > 500) return false;
+  try {
+    const u = new URL(trimmed);
+    return u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function mapFirebaseAuthError(err: unknown, fallback: string): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code: unknown }).code)
+      : '';
+  switch (code) {
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Try signing in instead.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters (8+ recommended).';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Incorrect email or password.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a moment and try again.';
+    case 'auth/network-request-failed':
+      return 'Network error. Check your connection and try again.';
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not enabled yet in Firebase Console (Authentication → Sign-in method → Email/Password).';
+    case 'auth/requires-recent-login':
+      return 'For security, please re-enter your password (or re-verify with Google) and try again.';
+    case 'auth/popup-blocked':
+      return 'Popup was blocked by your browser. Please allow popups and try again.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return '';
+    default:
+      return fallback;
+  }
+}
 
 interface FirebaseContextValue {
   authReady: boolean;
   firebaseUser: User | null;
   authBusy: boolean;
   authError: string | null;
+  isEmailPasswordUser: boolean;
+  isGoogleUser: boolean;
   signInWithGoogle: () => Promise<User | null>;
+  signUpWithEmail: (name: string, email: string, password: string) => Promise<{ user: User | null; error?: string }>;
+  signInWithEmail: (email: string, password: string) => Promise<{ user: User | null; error?: string }>;
+  sendPasswordReset: (email: string) => Promise<{ ok: boolean; error?: string }>;
+  resendVerificationEmail: () => Promise<{ ok: boolean; error?: string }>;
+  refreshAuthUser: () => Promise<User | null>;
+  updateUserDisplayProfile: (displayName: string, photoUrl: string) => Promise<{ ok: boolean; error?: string }>;
+  changeUserPassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
+  reauthenticateCurrentUser: (currentPassword?: string) => Promise<{ ok: boolean; error?: string }>;
+  deleteCurrentAccount: () => Promise<{ ok: boolean; error?: string }>;
   signOutUser: () => Promise<void>;
   clearAuthError: () => void;
 }
@@ -34,6 +101,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return unsub;
   }, []);
 
+  const providerIds = firebaseUser?.providerData.map((p) => p.providerId) ?? [];
+  const isEmailPasswordUser = providerIds.includes('password');
+  const isGoogleUser = providerIds.includes('google.com');
+
   const signInWithGoogle = useCallback(async (): Promise<User | null> => {
     setAuthBusy(true);
     setAuthError(null);
@@ -41,11 +112,182 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const result = await signInWithPopup(auth, googleProvider);
       return result.user;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in could not be completed.';
-      if (!msg.includes('popup-closed-by-user') && !msg.includes('cancelled-popup-request')) {
-        setAuthError('Google sign-in failed. Please allow popups and try again.');
-      }
+      const friendly = mapFirebaseAuthError(err, 'Google sign-in failed. Please allow popups and try again.');
+      if (friendly) setAuthError(friendly);
       return null;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const signUpWithEmail = useCallback(
+    async (name: string, email: string, password: string): Promise<{ user: User | null; error?: string }> => {
+      setAuthBusy(true);
+      setAuthError(null);
+      try {
+        const cleanName = name.trim().slice(0, 80);
+        const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        if (cleanName) {
+          await updateProfile(result.user, { displayName: cleanName });
+        }
+        try {
+          await sendEmailVerification(result.user);
+        } catch {
+          // Account created even if verification email delivery hits a rate limit
+        }
+        await result.user.reload();
+        setFirebaseUser(auth.currentUser);
+        return { user: auth.currentUser ?? result.user };
+      } catch (err) {
+        const error = mapFirebaseAuthError(err, 'Could not create your account right now.');
+        setAuthError(error || null);
+        return { user: null, error: error || 'Sign-up cancelled.' };
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [],
+  );
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string): Promise<{ user: User | null; error?: string }> => {
+      setAuthBusy(true);
+      setAuthError(null);
+      try {
+        const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+        return { user: result.user };
+      } catch (err) {
+        const error = mapFirebaseAuthError(err, 'Could not sign in right now.');
+        setAuthError(error || null);
+        return { user: null, error: error || 'Sign-in cancelled.' };
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [],
+  );
+
+  const sendPasswordReset = useCallback(async (email: string): Promise<{ ok: boolean; error?: string }> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      return { ok: true };
+    } catch (err) {
+      const error = mapFirebaseAuthError(err, 'Could not send reset email right now.');
+      return { ok: false, error };
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const resendVerificationEmail = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!auth.currentUser) return { ok: false, error: 'You are not signed in.' };
+    setAuthBusy(true);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: mapFirebaseAuthError(err, 'Could not resend verification email right now.') };
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const refreshAuthUser = useCallback(async (): Promise<User | null> => {
+    if (!auth.currentUser) return null;
+    try {
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      // Force React state refresh even though User object reference may match
+      setFirebaseUser(auth.currentUser ? Object.assign(Object.create(Object.getPrototypeOf(auth.currentUser)), auth.currentUser) : null);
+      return auth.currentUser;
+    } catch {
+      return auth.currentUser;
+    }
+  }, []);
+
+  const updateUserDisplayProfile = useCallback(
+    async (displayName: string, photoUrl: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!auth.currentUser) return { ok: false, error: 'Not signed in.' };
+      const cleanName = displayName.trim().slice(0, 80);
+      const cleanPhoto = photoUrl.trim();
+      if (!cleanName) return { ok: false, error: 'Display name cannot be empty.' };
+      if (!isValidHttpsUrl(cleanPhoto)) {
+        return { ok: false, error: 'Photo URL must start with https:// (or leave blank).' };
+      }
+      setAuthBusy(true);
+      try {
+        await updateProfile(auth.currentUser, {
+          displayName: cleanName,
+          photoURL: cleanPhoto || null,
+        });
+        await auth.currentUser.reload();
+        setFirebaseUser(auth.currentUser ? Object.assign(Object.create(Object.getPrototypeOf(auth.currentUser)), auth.currentUser) : null);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: mapFirebaseAuthError(err, 'Could not update profile.') };
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [],
+  );
+
+  const changeUserPassword = useCallback(
+    async (currentPassword: string, newPassword: string): Promise<{ ok: boolean; error?: string }> => {
+      const user = auth.currentUser;
+      if (!user || !user.email) return { ok: false, error: 'Not signed in with an email account.' };
+      if (newPassword.length < 8) return { ok: false, error: 'New password must be at least 8 characters.' };
+      setAuthBusy(true);
+      try {
+        const cred = EmailAuthProvider.credential(user.email, currentPassword);
+        await reauthenticateWithCredential(user, cred);
+        await updatePassword(user, newPassword);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: mapFirebaseAuthError(err, 'Could not update password. Check your current password.') };
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [],
+  );
+
+  const reauthenticateCurrentUser = useCallback(
+    async (currentPassword?: string): Promise<{ ok: boolean; error?: string }> => {
+      const user = auth.currentUser;
+      if (!user) return { ok: false, error: 'Not signed in.' };
+      setAuthBusy(true);
+      try {
+        const hasPassword = user.providerData.some((p) => p.providerId === 'password');
+        if (hasPassword && user.email) {
+          if (!currentPassword) return { ok: false, error: 'Please enter your current password to confirm.' };
+          const cred = EmailAuthProvider.credential(user.email, currentPassword);
+          await reauthenticateWithCredential(user, cred);
+        } else {
+          await reauthenticateWithPopup(user, googleProvider);
+        }
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: mapFirebaseAuthError(err, 'Re-authentication failed. Please try again.') };
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [],
+  );
+
+  const deleteCurrentAccount = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    const user = auth.currentUser;
+    if (!user) return { ok: false, error: 'Not signed in.' };
+    setAuthBusy(true);
+    try {
+      await deleteUser(user);
+      setFirebaseUser(null);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: mapFirebaseAuthError(err, 'Could not delete account right now.') };
     } finally {
       setAuthBusy(false);
     }
@@ -72,7 +314,18 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         firebaseUser,
         authBusy,
         authError,
+        isEmailPasswordUser,
+        isGoogleUser,
         signInWithGoogle,
+        signUpWithEmail,
+        signInWithEmail,
+        sendPasswordReset,
+        resendVerificationEmail,
+        refreshAuthUser,
+        updateUserDisplayProfile,
+        changeUserPassword,
+        reauthenticateCurrentUser,
+        deleteCurrentAccount,
         signOutUser,
         clearAuthError,
       }}

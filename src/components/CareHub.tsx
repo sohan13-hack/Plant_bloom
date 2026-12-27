@@ -29,6 +29,7 @@ interface CareHubProps {
   onAddToCart: (plant: Plant, e: React.MouseEvent<HTMLElement>) => void;
   onInspectPlant: (plant: Plant) => void;
   onCelebrate: (x: number, y: number) => void;
+  isCloudSignedIn?: boolean;
 }
 
 const CARE_PILLARS = [
@@ -105,6 +106,7 @@ export const CareHub: React.FC<CareHubProps> = ({
   onAddToCart,
   onInspectPlant,
   onCelebrate,
+  isCloudSignedIn = false,
 }) => {
   const [activePillar, setActivePillar] = useState(CARE_PILLARS[0].key);
   const [selectedAddId, setSelectedAddId] = useState(PLANTS[0].id);
@@ -212,7 +214,10 @@ export const CareHub: React.FC<CareHubProps> = ({
                   My Garden Tracker ({garden.length})
                 </h3>
                 <p className="text-xs text-[var(--pb-ink-muted)] mt-0.5">
-                  Saved privately in your browser. Tap Watered to reset each countdown.
+                  {isCloudSignedIn
+                    ? 'Synced to your Planet Bloom cloud account.'
+                    : 'Saved locally on this device — sign in to sync across devices.'}{' '}
+                  Tap Watered to reset each countdown.
                 </p>
               </div>
 

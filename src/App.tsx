@@ -12,7 +12,9 @@ import {
   PotStyle,
   QueryTicket,
   RoomType,
+  SavedAddress,
   SavedItem,
+  UserNotification,
   WindowId,
   WindowState,
 } from './types';
@@ -31,23 +33,34 @@ import { PlantDoctor } from './components/PlantDoctor';
 import { FeedbackSection } from './components/FeedbackSection';
 import { RetroTaskbar } from './components/RetroTaskbar';
 import { ChatHelper } from './components/ChatHelper';
+import { NotFoundView } from './components/NotFoundView';
+import { AuthModal } from './components/AuthModal';
+import { ProfileSection } from './components/ProfileSection';
 import { useFirebase } from './components/FirebaseProvider';
 import {
   addWishlistCloud,
   advanceOrderStageCloud,
   createFeedbackCloud,
   createTicketCloud,
+  deleteAddressCloud,
+  deleteAllUserCloudData,
   deleteCartItem,
   deleteGardenPlantCloud,
+  deleteNotificationCloud,
   deleteReminderCloud,
   deleteSavedItem,
+  generateShortCode,
   loadPublicFeedback,
   loadUserCloudData,
+  markNotificationReadCloud,
   placeOrderCloud,
   removeWishlistCloud,
+  saveUserProfileDetails,
   seedGuestDataToCloud,
+  syncAddressCloud,
   syncCartItem,
   syncGardenPlant,
+  syncNotificationCloud,
   syncReminder,
   syncSavedItem,
   toggleReminderCloud,
@@ -101,8 +114,18 @@ const INITIAL_WINDOWS: Record<WindowId, WindowState> = {
 };
 
 export default function App() {
-  const { authReady, firebaseUser, authBusy, authError, signInWithGoogle, signOutUser, clearAuthError } =
-    useFirebase();
+  const {
+    authReady,
+    firebaseUser,
+    authBusy,
+    authError,
+    signInWithGoogle,
+    signOutUser,
+    updateUserDisplayProfile,
+    reauthenticateCurrentUser,
+    deleteCurrentAccount,
+    clearAuthError,
+  } = useFirebase();
   const [showLoader, setShowLoader] = useState(true);
   const [isNight, setIsNight] = useState(() => readStorage<boolean>('pb_night', false));
   const [muted, setMuted] = useState(() => readStorage<boolean>('pb_muted', false));
@@ -127,6 +150,15 @@ export default function App() {
   const [tickets, setTickets] = useState<QueryTicket[]>(() =>
     readStorage<QueryTicket[]>('pb_tickets', []),
   );
+  const [addresses, setAddresses] = useState<SavedAddress[]>(() =>
+    readStorage<SavedAddress[]>('pb_addresses', []),
+  );
+  const [notifications, setNotifications] = useState<UserNotification[]>(() =>
+    readStorage<UserNotification[]>('pb_notifications', []),
+  );
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalTab, setAuthModalTab] = useState<'login' | 'signup' | 'reset'>('login');
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const [activeCategory, setActiveCategory] = useState<'All' | PlantCategory>('All');
   const [query, setQuery] = useState('');
@@ -145,6 +177,19 @@ export default function App() {
   const [flyItems, setFlyItems] = useState<FlyItem[]>([]);
   const [confetti, setConfetti] = useState<ConfettiLeaf[]>([]);
   const [windows, setWindows] = useState<Record<WindowId, WindowState>>(INITIAL_WINDOWS);
+  const [isNotFound, setIsNotFound] = useState(() => {
+    const p = window.location.pathname;
+    return p !== '/' && p !== '/index.html';
+  });
+
+  useEffect(() => {
+    const onPopState = () => {
+      const p = window.location.pathname;
+      setIsNotFound(p !== '/' && p !== '/index.html');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const zCounterRef = useRef(75);
@@ -171,6 +216,8 @@ export default function App() {
   useEffect(() => writeStorage('pb_reminders', reminders), [reminders]);
   useEffect(() => writeStorage('pb_feedbacks', feedbacks), [feedbacks]);
   useEffect(() => writeStorage('pb_tickets', tickets), [tickets]);
+  useEffect(() => writeStorage('pb_addresses', addresses), [addresses]);
+  useEffect(() => writeStorage('pb_notifications', notifications), [notifications]);
 
   // Stop music cleanly on unmount
   useEffect(() => () => audioEngine.stopLoFi(), []);
@@ -213,8 +260,24 @@ export default function App() {
     if (!authReady) return;
     if (!firebaseUser) {
       syncedUidRef.current = null;
+      // Clear any stale cached guest/demo profile so it can never bypass real login
+      setUser(null);
       return;
     }
+
+    const baseProfile: DemoUser = {
+      name: firebaseUser.displayName || 'Plant Lover',
+      email: firebaseUser.email || 'user@planetbloom.in',
+      city: user?.city || 'Raghurampur, West Bengal',
+      photoUrl: firebaseUser.photoURL || undefined,
+    };
+
+    if (!firebaseUser.emailVerified) {
+      syncedUidRef.current = null;
+      setUser(baseProfile);
+      return;
+    }
+
     const uid = firebaseUser.uid;
     if (syncedUidRef.current === uid) return;
     syncedUidRef.current = uid;
@@ -222,18 +285,24 @@ export default function App() {
     let active = true;
     const syncAccount = async () => {
       try {
-        await upsertUserProfile(firebaseUser);
+        const upsertedProfile = await upsertUserProfile(firebaseUser);
         const bundle = await loadUserCloudData(uid);
         if (!active) return;
 
-        setUser({
-          name: firebaseUser.displayName || 'Plant Lover',
-          email: firebaseUser.email || 'user@planetbloom.in',
-          city: 'Raghurampur, West Bengal',
-        });
+        setUser(bundle.profile ?? upsertedProfile);
 
         if (bundle.isNewAccount) {
           await seedGuestDataToCloud(uid, localSnapshotRef.current);
+          const welcome: UserNotification = {
+            id: generateShortCode('NTF', 10),
+            title: 'Welcome to Planet Bloom!',
+            body: 'Your cart, wishlist, saved addresses, and My Garden are now synced to the cloud.',
+            type: 'account',
+            read: false,
+            createdAt: new Date().toISOString(),
+          };
+          setNotifications((prev) => [welcome, ...prev]);
+          void syncNotificationCloud(uid, welcome).catch(() => {});
         } else {
           setCart(bundle.cart);
           setSaved(bundle.saved);
@@ -242,8 +311,10 @@ export default function App() {
           if (bundle.reminders.length > 0) setReminders(bundle.reminders);
           setOrders(bundle.orders);
           setTickets(bundle.tickets);
+          setAddresses(bundle.addresses);
+          setNotifications(bundle.notifications);
         }
-        flashToast(`Cloud synced for ${firebaseUser.displayName || 'your account'}!`);
+        flashToast(`Cloud synced for ${bundle.profile?.name || firebaseUser.displayName || 'your account'}!`);
       } catch {
         if (active) flashToast('Signed in — cloud sync will retry on your next action.');
       }
@@ -252,7 +323,8 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [authReady, firebaseUser, flashToast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, firebaseUser, firebaseUser?.emailVerified, flashToast]);
 
   const handleGoogleSignIn = useCallback(async (): Promise<boolean> => {
     audioEngine.playClick();
@@ -404,6 +476,23 @@ export default function App() {
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
   const dueReminders = reminders.filter((r) => !r.done).length;
 
+  if (isNotFound) {
+    return (
+      <NotFoundView
+        onGoHome={() => {
+          window.history.pushState({}, '', '/');
+          setIsNotFound(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onGoShop={() => {
+          window.history.pushState({}, '', '/#shop');
+          setIsNotFound(false);
+          window.setTimeout(() => handleNavigate('shop'), 50);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[var(--pb-bg)] text-[var(--pb-ink)] transition-colors duration-500">
       <EffectsLayer
@@ -454,23 +543,27 @@ export default function App() {
               type="button"
               onClick={() => {
                 audioEngine.playClick();
-                void signOutUser().then(() => {
-                  setUser(null);
-                  flashToast('Signed out of cloud sync.');
-                });
+                setProfileOpen(true);
               }}
-              title="Sign out"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] text-xs font-semibold hover:border-lime-neon cursor-pointer whitespace-nowrap shrink-0"
+              aria-label="Open account and profile"
+              className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] text-xs font-semibold hover:border-lime-neon cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span className="max-w-[96px] truncate">
-                {(firebaseUser.displayName || 'Account').split(' ')[0]}
+              <span className="max-w-[84px] truncate">
+                {(user?.name || firebaseUser.displayName || 'Account').split(' ')[0]}
               </span>
+              {notifications.some((n) => !n.read) && (
+                <span className="w-2 h-2 rounded-full bg-sunset-pink shrink-0" aria-hidden="true" />
+              )}
             </button>
           ) : (
             <button
               type="button"
               disabled={authBusy}
-              onClick={() => void handleGoogleSignIn()}
+              onClick={() => {
+                audioEngine.playClick();
+                setAuthModalTab('login');
+                setAuthModalOpen(true);
+              }}
               className="px-3 py-2 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] text-xs font-bold hover:border-lime-neon cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               {authBusy ? 'Signing in…' : 'Sign in'}
@@ -526,6 +619,7 @@ export default function App() {
 
         <CareHub
           isNight={isNight}
+          isCloudSignedIn={Boolean(firebaseUser)}
           garden={garden}
           reminders={reminders}
           onAddGardenPlant={handleAddToGarden}
@@ -741,8 +835,18 @@ export default function App() {
         }}
         onLogin={setUser}
         onGoogleSignIn={handleGoogleSignIn}
+        onOpenAuth={(tab) => {
+          setAuthModalTab(tab || 'login');
+          setAuthModalOpen(true);
+        }}
+        onOpenProfile={() => {
+          setCartOpen(false);
+          setProfileOpen(true);
+        }}
+        defaultAddress={addresses.find((a) => a.isDefault) ?? addresses[0] ?? null}
         authBusy={authBusy}
         isCloudSignedIn={Boolean(firebaseUser)}
+        isEmailVerified={Boolean(firebaseUser?.emailVerified)}
         onLogout={() => {
           if (firebaseUser) void signOutUser();
           setUser(null);
@@ -765,8 +869,18 @@ export default function App() {
           const previousCart = [...cart];
           setOrders((prev) => [enriched, ...prev]);
           setCart([]);
-          if (firebaseUser) {
+          const notif: UserNotification = {
+            id: generateShortCode('NTF', 10),
+            title: `Order ${order.id} placed (demo mode)`,
+            body: `${itemsSummary} · ${order.paymentMethod}. Track your seed order inside Cart or Profile.`,
+            type: 'order',
+            read: false,
+            createdAt: new Date().toISOString(),
+          };
+          setNotifications((prev) => [notif, ...prev]);
+          if (firebaseUser && firebaseUser.emailVerified) {
             void placeOrderCloud(firebaseUser.uid, enriched, itemsSummary, previousCart).catch(() => {});
+            void syncNotificationCloud(firebaseUser.uid, notif).catch(() => {});
           }
           flashToast(`Order ${order.id} planted!`);
         }}
@@ -776,10 +890,140 @@ export default function App() {
           setOrders((prev) =>
             prev.map((o) => (o.id === orderId ? { ...o, stage: Math.min(4, o.stage + 1) } : o)),
           );
-          if (firebaseUser && current && current.stage < 4) {
+          if (firebaseUser && firebaseUser.emailVerified && current && current.stage < 4) {
             void advanceOrderStageCloud(firebaseUser.uid, orderId, current.stage).catch(() => {});
           }
         }}
+      />
+
+      {/* Real Auth Modal (Email/Password + Google + Verification + Reset) */}
+      <AuthModal
+        open={authModalOpen}
+        initialTab={authModalTab}
+        onClose={() => setAuthModalOpen(false)}
+        onSuccess={(msg) => flashToast(msg)}
+      />
+
+      {/* Account & Profile Panel */}
+      <ProfileSection
+        open={profileOpen}
+        userProfile={user}
+        addresses={addresses}
+        orders={orders}
+        notifications={notifications}
+        wishlistCount={wishlist.length}
+        gardenCount={garden.length}
+        onClose={() => setProfileOpen(false)}
+        onSaveProfile={async (next) => {
+          if (!firebaseUser) return { ok: false, error: 'Not signed in.' };
+          const authRes = await updateUserDisplayProfile(next.name, next.photoUrl);
+          if (!authRes.ok) return authRes;
+          const updated: DemoUser = {
+            name: next.name,
+            email: firebaseUser.email || user?.email || 'user@planetbloom.in',
+            city: next.city,
+            photoUrl: next.photoUrl,
+          };
+          setUser(updated);
+          if (firebaseUser.emailVerified) {
+            try {
+              await saveUserProfileDetails(firebaseUser.uid, {
+                displayName: updated.name,
+                email: updated.email,
+                city: updated.city,
+                photoUrl: updated.photoUrl || '',
+              });
+            } catch {
+              return { ok: false, error: 'Auth profile updated, but cloud profile sync failed.' };
+            }
+          }
+          flashToast('Profile updated!');
+          return { ok: true };
+        }}
+        onSaveAddress={async (addr, editId) => {
+          const isNew = !editId;
+          const id = editId || generateShortCode('ADR', 10);
+          const nextAddr: SavedAddress = { ...addr, id, updatedAt: new Date().toISOString() };
+          let affectedPrevDefaults: SavedAddress[] = [];
+          setAddresses((prev) => {
+            if (nextAddr.isDefault) {
+              affectedPrevDefaults = prev.filter((a) => a.isDefault && a.id !== id).map((a) => ({ ...a, isDefault: false }));
+            }
+            const cleaned = prev.map((a) => (nextAddr.isDefault && a.id !== id ? { ...a, isDefault: false } : a));
+            return isNew ? [nextAddr, ...cleaned] : cleaned.map((a) => (a.id === id ? nextAddr : a));
+          });
+          if (firebaseUser?.emailVerified) {
+            await syncAddressCloud(firebaseUser.uid, nextAddr, isNew).catch(() => {});
+            for (const prevDef of affectedPrevDefaults) {
+              await syncAddressCloud(firebaseUser.uid, prevDef, false).catch(() => {});
+            }
+          }
+          flashToast(isNew ? 'Address saved!' : 'Address updated!');
+        }}
+        onDeleteAddress={async (id) => {
+          setAddresses((prev) => prev.filter((a) => a.id !== id));
+          if (firebaseUser?.emailVerified) {
+            await deleteAddressCloud(firebaseUser.uid, id).catch(() => {});
+          }
+          flashToast('Address deleted.');
+        }}
+        onSetDefaultAddress={async (id) => {
+          let updatedList: SavedAddress[] = [];
+          setAddresses((prev) => {
+            updatedList = prev.map((a) => ({ ...a, isDefault: a.id === id }));
+            return updatedList;
+          });
+          if (firebaseUser?.emailVerified) {
+            for (const a of updatedList) {
+              await syncAddressCloud(firebaseUser.uid, a, false).catch(() => {});
+            }
+          }
+          flashToast('Default checkout address updated!');
+        }}
+        onMarkNotificationRead={async (id) => {
+          setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+          if (firebaseUser?.emailVerified) {
+            await markNotificationReadCloud(firebaseUser.uid, id).catch(() => {});
+          }
+        }}
+        onClearNotifications={async () => {
+          const prevIds = notifications.map((n) => n.id);
+          setNotifications([]);
+          if (firebaseUser?.emailVerified) {
+            for (const nid of prevIds) {
+              await deleteNotificationCloud(firebaseUser.uid, nid).catch(() => {});
+            }
+          }
+        }}
+        onOpenCartTracker={() => setCartOpen(true)}
+        onOpenWishlist={() => handleOpenWindow('wishlist')}
+        onJumpToGarden={() => handleNavigate('care')}
+        onDeleteAccountFlow={async (currentPassword) => {
+          if (!firebaseUser) return { ok: false, error: 'Not signed in.' };
+          const reauth = await reauthenticateCurrentUser(currentPassword);
+          if (!reauth.ok) return reauth;
+          const uid = firebaseUser.uid;
+          await deleteAllUserCloudData(uid);
+          const del = await deleteCurrentAccount();
+          if (!del.ok) return del;
+          setUser(null);
+          setAddresses([]);
+          setNotifications([]);
+          setOrders([]);
+          setCart([]);
+          setSaved([]);
+          setWishlist([]);
+          setTickets([]);
+          setGarden(STARTER_GARDEN);
+          setReminders(STARTER_REMINDERS);
+          flashToast('Account permanently deleted.');
+          return { ok: true };
+        }}
+        onSignedOut={() => {
+          setUser(null);
+          flashToast('Signed out.');
+        }}
+        onFlash={flashToast}
       />
 
       {/* Draggable Retro Desktop Pop-Up Windows */}

@@ -84,13 +84,44 @@ service cloud.firestore {
     // --- Validation Blueprints ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'city', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'city', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'city', 'photoUrl', 'createdAt', 'updatedAt'])
         && data.uid == userId
         && data.uid == request.auth.uid
         && isValidId(data.uid)
         && isValidString(data.displayName, 1, 80)
         && isValidString(data.email, 3, 120)
         && isValidString(data.city, 1, 120)
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500 && (data.photoUrl == '' || data.photoUrl.matches('^https://.*'))))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedAddressDoc(data, userId) {
+      return data.keys().hasAll(['userId', 'label', 'fullName', 'phone', 'pincode', 'city', 'street', 'isDefault', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'label', 'fullName', 'phone', 'pincode', 'city', 'street', 'isDefault', 'createdAt', 'updatedAt'])
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.label in ['Home', 'Work', 'Other']
+        && isValidString(data.fullName, 1, 80)
+        && isValidString(data.phone, 6, 20)
+        && isValidString(data.pincode, 6, 6)
+        && data.pincode.matches('^[0-9]{6}$')
+        && isValidString(data.city, 1, 100)
+        && isValidString(data.street, 1, 200)
+        && data.isDefault is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationDoc(data, userId) {
+      return data.keys().hasAll(['userId', 'title', 'body', 'type', 'read', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'body', 'type', 'read', 'createdAt', 'updatedAt'])
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidString(data.title, 1, 100)
+        && isValidString(data.body, 1, 300)
+        && data.type in ['order', 'care', 'promo', 'account']
+        && data.read is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -266,8 +297,50 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'city', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'city', 'photoUrl', 'updatedAt']);
       allow delete: if isOwner(userId) && isValidId(userId) && docId == 'profile';
+    }
+
+    // 1b. Saved Delivery Addresses (PII isolated)
+    match /users/{userId}/addresses/{addressId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(addressId);
+      allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(addressId)
+        && isValidSavedAddressDoc(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(addressId)
+        && isValidSavedAddressDoc(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'fullName', 'phone', 'pincode', 'city', 'street', 'isDefault', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(addressId);
+    }
+
+    // 1c. User Notifications Feed
+    match /users/{userId}/notifications/{notifId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(notifId);
+      allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(notifId)
+        && isValidNotificationDoc(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(notifId)
+        && isValidNotificationDoc(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId) && isValidId(notifId);
     }
 
     // 2. Shopping Cart Items
