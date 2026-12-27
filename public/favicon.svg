@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Planet Bloom">
+  <rect width="128" height="128" rx="28" fill="#112d21" />
+  <circle cx="64" cy="56" r="34" fill="#c6ff3d" opacity="0.18" />
+  <path d="M64 90 C64 70 46 58 30 56 C34 76 48 90 64 90 Z" fill="#c6ff3d" />
+  <path d="M64 90 C64 66 84 48 100 44 C98 68 82 88 64 90 Z" fill="#4ba356" />
+  <path d="M64 90 V42" stroke="#d9ff7a" stroke-width="5" stroke-linecap="round" />
+  <path d="M44 92 H84 L79 108 H49 Z" fill="#c97b55" />
+  <rect x="40" y="88" width="48" height="8" rx="4" fill="#d98c65" />
+</svg>

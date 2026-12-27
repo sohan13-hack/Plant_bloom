@@ -1,8 +1,16 @@
 import React, { useEffect, useState } from 'react';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Drawer } from '@astryxdesign/core/Drawer';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import {
   Bell,
   Check,
-  CheckCircle2,
+  Eye,
+  EyeOff,
   LogOut,
   MailCheck,
   MapPin,
@@ -18,6 +26,7 @@ import {
 import { DemoUser, Order, ReturnRequest, SavedAddress, UserNotification } from '../types';
 import { formatINR } from '../utils/storage';
 import { isValidHttpsUrl, useFirebase } from './FirebaseProvider';
+import { ConfirmModal } from './SiteChromeExtras';
 
 type ProfileTab = 'profile' | 'addresses' | 'orders' | 'notifications' | 'security';
 
@@ -127,6 +136,10 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   const [delConfirm, setDelConfirm] = useState('');
   const [delPass, setDelPass] = useState('');
   const [delErr, setDelErr] = useState<string | null>(null);
+  const [showCurPass, setShowCurPass] = useState(false);
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [showDelPass, setShowDelPass] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [returnOrderCode, setReturnOrderCode] = useState<string | null>(null);
   const [returnReason, setReturnReason] = useState<ReturnRequest['reason']>('Damaged Plant');
   const [returnDetails, setReturnDetails] = useState('');
@@ -146,17 +159,6 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       setDelPass('');
     }
   }, [open, initialTab, userProfile, firebaseUser]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
-  if (!open || !firebaseUser) return null;
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const safeAvatar = isValidHttpsUrl(photoUrl) && photoUrl.trim() ? photoUrl.trim() : '';
@@ -236,626 +238,698 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[125] flex justify-end bg-black/55 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Account and Profile"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-[520px] h-full bg-[var(--pb-surface-solid)] border-l border-[var(--pb-border)] text-[var(--pb-ink)] flex flex-col shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+    <>
+      <Drawer
+        isOpen={open && Boolean(firebaseUser)}
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+        side="end"
+        width={520}
+        padding={0}
+        label="Account and Profile"
       >
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-[var(--pb-border)] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            {safeAvatar ? (
-              <img
-                src={safeAvatar}
-                alt={displayName || 'User avatar'}
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-xl object-cover border border-[var(--pb-border)] shrink-0"
+        {firebaseUser && (
+          <div className="min-h-full bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] flex flex-col">
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-[var(--pb-border)] flex items-center justify-between gap-3 sticky top-0 z-10 bg-[var(--pb-surface-solid)]">
+              <div className="flex items-center gap-3 min-w-0">
+                {safeAvatar ? (
+                  <img
+                    src={safeAvatar}
+                    alt={displayName || 'User avatar'}
+                    width={40}
+                    height={40}
+                    referrerPolicy="no-referrer"
+                    className="w-10 h-10 rounded-xl object-cover border border-[var(--pb-border)] shrink-0"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-xl bg-[var(--color-accent)] text-[var(--color-on-accent)] font-extrabold flex items-center justify-center shrink-0">
+                    {(displayName || firebaseUser.email || 'P').charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <h2 className="pb-font-display text-base font-extrabold truncate">
+                    {userProfile?.name || firebaseUser.displayName || 'Plant Lover'}
+                  </h2>
+                  <p className="text-[11px] text-[var(--pb-ink-muted)] truncate flex items-center gap-1.5">
+                    <span className="truncate">{firebaseUser.email}</span>
+                    <Badge
+                      variant={firebaseUser.emailVerified ? 'success' : 'warning'}
+                      label={firebaseUser.emailVerified ? 'Verified' : 'Unverified'}
+                    />
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                icon={<X className="w-4 h-4" />}
+                label="Close account panel"
+                onClick={onClose}
               />
-            ) : (
-              <div className="w-10 h-10 rounded-xl bg-lime-neon text-forest-950 font-extrabold flex items-center justify-center shrink-0">
-                {(displayName || firebaseUser.email || 'P').charAt(0).toUpperCase()}
+            </div>
+
+            {/* Unverified email banner */}
+            {!firebaseUser.emailVerified && (
+              <div className="px-4 pt-3">
+                <Banner
+                  status="warning"
+                  icon={<MailCheck className="w-4 h-4 shrink-0" />}
+                  title="Verify your email to enable cloud sync & orders."
+                  endContent={
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        isDisabled={authBusy}
+                        label="Resend"
+                        onClick={async () => {
+                          const r = await resendVerificationEmail();
+                          onFlash(r.ok ? 'Verification email sent!' : r.error || 'Could not resend.');
+                        }}
+                      />
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        isDisabled={authBusy}
+                        icon={<RefreshCw className="w-3 h-3" />}
+                        label="Refresh"
+                        onClick={async () => {
+                          const u = await refreshAuthUser();
+                          onFlash(u?.emailVerified ? 'Email verified! Syncing now.' : 'Still unverified — check your inbox.');
+                        }}
+                      />
+                    </div>
+                  }
+                />
               </div>
             )}
-            <div className="min-w-0">
-              <h2 className="pb-font-display text-base font-extrabold truncate">
-                {userProfile?.name || firebaseUser.displayName || 'Plant Lover'}
-              </h2>
-              <p className="text-[11px] text-[var(--pb-ink-muted)] truncate flex items-center gap-1.5">
-                {firebaseUser.email}
-                {firebaseUser.emailVerified ? (
-                  <span className="inline-flex items-center gap-0.5 text-forest-700 dark:text-lime-neon font-bold">
-                    <CheckCircle2 className="w-3 h-3" /> Verified
-                  </span>
-                ) : (
-                  <span className="text-amber-600 dark:text-amber-300 font-bold">Unverified</span>
-                )}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close account panel"
-            className="p-2 rounded-xl hover:bg-[var(--pb-surface-muted)] cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
-        {/* Unverified email banner */}
-        {!firebaseUser.emailVerified && (
-          <div className="px-5 py-3 bg-amber-400/15 border-b border-amber-400/30 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 text-amber-800 dark:text-amber-200 font-medium">
-              <MailCheck className="w-4 h-4 shrink-0" />
-              Verify your email to enable cloud sync & orders.
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={async () => {
-                  const r = await resendVerificationEmail();
-                  onFlash(r.ok ? 'Verification email sent!' : r.error || 'Could not resend.');
-                }}
-                className="underline font-bold cursor-pointer"
+            {/* Quick tabs */}
+            <div className="px-3 pt-2 flex items-center gap-2 border-b border-[var(--pb-border)] overflow-x-auto pb-no-scrollbar">
+              <TabList
+                value={tab}
+                onChange={(val) => setTab(val as ProfileTab)}
+                size="sm"
+                overflow="auto"
               >
-                Resend
-              </button>
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={async () => {
-                  const u = await refreshAuthUser();
-                  onFlash(u?.emailVerified ? 'Email verified! Syncing now.' : 'Still unverified — check your inbox.');
-                }}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500 text-black font-bold cursor-pointer"
-              >
-                <RefreshCw className="w-3 h-3" /> Refresh
-              </button>
+                <Tab value="profile" label="Profile" icon={<UserIcon className="w-3.5 h-3.5" />} />
+                <Tab value="addresses" label={`Addresses (${addresses.length})`} icon={<MapPin className="w-3.5 h-3.5" />} />
+                <Tab value="orders" label={`Orders (${orders.length})`} icon={<Package className="w-3.5 h-3.5" />} />
+                <Tab value="notifications" label={unreadCount > 0 ? `Alerts (${unreadCount})` : 'Alerts'} icon={<Bell className="w-3.5 h-3.5" />} />
+                <Tab value="security" label="Security" icon={<ShieldAlert className="w-3.5 h-3.5" />} />
+              </TabList>
+              {isAdmin && onOpenAdmin && (
+                <div className="shrink-0 pb-1">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<ShieldAlert className="w-3.5 h-3.5" />}
+                    label="Admin"
+                    onClick={() => {
+                      onClose();
+                      onOpenAdmin();
+                    }}
+                  />
+                </div>
+              )}
             </div>
-          </div>
-        )}
 
-        {/* Quick tabs */}
-        <div className="px-4 py-2 border-b border-[var(--pb-border)] flex items-center gap-1 overflow-x-auto pb-no-scrollbar">
-          {([
-            ['profile', 'Profile', UserIcon],
-            ['addresses', `Addresses (${addresses.length})`, MapPin],
-            ['orders', `Orders (${orders.length})`, Package],
-            ['notifications', unreadCount > 0 ? `Alerts (${unreadCount})` : 'Alerts', Bell],
-            ['security', 'Security', ShieldAlert],
-          ] as const).map(([key, label, Icon]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                tab === key
-                  ? 'bg-lime-neon text-forest-950'
-                  : 'text-[var(--pb-ink-muted)] hover:bg-[var(--pb-surface-muted)] hover:text-[var(--pb-ink)]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-              {label}
-            </button>
-          ))}
-          {isAdmin && onOpenAdmin && (
-            <button
-              type="button"
-              onClick={() => { onClose(); onOpenAdmin(); }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer bg-forest-900 text-lime-neon dark:bg-lime-neon/20 dark:text-lime-neon border border-lime-neon/40"
-            >
-              <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-              Admin
-            </button>
-          )}
-        </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {tab === 'profile' && (
-            <div className="space-y-5">
-              <div className="grid grid-cols-3 gap-2.5 text-center">
-                <button
-                  type="button"
-                  onClick={() => { onClose(); onOpenWishlist(); }}
-                  className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3 hover:border-lime-neon cursor-pointer"
-                >
-                  <p className="pb-font-display text-xl font-extrabold">{wishlistCount}</p>
-                  <p className="text-[11px] text-[var(--pb-ink-muted)]">Wishlist</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('orders')}
-                  className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3 hover:border-lime-neon cursor-pointer"
-                >
-                  <p className="pb-font-display text-xl font-extrabold">{orders.length}</p>
-                  <p className="text-[11px] text-[var(--pb-ink-muted)]">Orders</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { onClose(); onJumpToGarden(); }}
-                  className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3 hover:border-lime-neon cursor-pointer"
-                >
-                  <p className="pb-font-display text-xl font-extrabold">{gardenCount}</p>
-                  <p className="text-[11px] text-[var(--pb-ink-muted)]">My Garden</p>
-                </button>
-              </div>
-
-              <form onSubmit={handleProfileSubmit} className="space-y-3.5">
-                <div>
-                  <label htmlFor="prof-name" className="block text-[11px] font-bold mb-1">Display name</label>
-                  <input
-                    id="prof-name"
-                    type="text"
-                    required
-                    maxLength={80}
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="prof-city" className="block text-[11px] font-bold mb-1">City / Region</label>
-                  <input
-                    id="prof-city"
-                    type="text"
-                    required
-                    maxLength={120}
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="prof-photo" className="block text-[11px] font-bold mb-1">
-                    Photo URL <span className="font-normal text-[var(--pb-ink-muted)]">(optional, https:// only)</span>
-                  </label>
-                  <input
-                    id="prof-photo"
-                    type="url"
-                    maxLength={500}
-                    value={photoUrl}
-                    onChange={(e) => setPhotoUrl(e.target.value)}
-                    placeholder="https://example.com/avatar.jpg"
-                    className="w-full rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-
-                {profileErr && (
-                  <p role="alert" className="text-xs rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-200 px-3 py-2">{profileErr}</p>
-                )}
-                {profileMsg && (
-                  <p className="text-xs rounded-xl bg-lime-neon/20 border border-lime-neon/40 px-3 py-2">{profileMsg}</p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={authBusy}
-                  className="w-full py-2.5 rounded-xl bg-lime-neon text-forest-950 font-extrabold text-sm hover:brightness-95 cursor-pointer disabled:opacity-60"
-                >
-                  Save Profile Changes
-                </button>
-              </form>
-            </div>
-          )}
-
-          {tab === 'addresses' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs text-[var(--pb-ink-muted)]">
-                  Saved delivery addresses auto-fill during checkout.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingAddrId(null);
-                    setAddrForm({ ...EMPTY_ADDR, fullName: userProfile?.name || '' });
-                    setAddrErr(null);
-                    setShowAddrForm((v) => !v);
-                  }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-lime-neon text-forest-950 text-xs font-extrabold cursor-pointer shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add
-                </button>
-              </div>
-
-              {showAddrForm && (
-                <form onSubmit={handleAddressSubmit} className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-4 space-y-3">
-                  <div className="flex items-center gap-2">
-                    {(['Home', 'Work', 'Other'] as const).map((lbl) => (
-                      <button
-                        key={lbl}
-                        type="button"
-                        onClick={() => setAddrForm({ ...addrForm, label: lbl })}
-                        className={`px-3 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                          addrForm.label === lbl
-                            ? 'border-lime-neon bg-lime-neon/25 text-[var(--pb-ink)]'
-                            : 'border-[var(--pb-border)] text-[var(--pb-ink-muted)]'
-                        }`}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <input
-                      required
-                      maxLength={80}
-                      placeholder="Full name"
-                      value={addrForm.fullName}
-                      onChange={(e) => setAddrForm({ ...addrForm, fullName: e.target.value })}
-                      className="rounded-xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] px-3 py-2 text-xs"
-                    />
-                    <input
-                      required
-                      maxLength={20}
-                      placeholder="Phone number"
-                      value={addrForm.phone}
-                      onChange={(e) => setAddrForm({ ...addrForm, phone: e.target.value })}
-                      className="rounded-xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] px-3 py-2 text-xs"
-                    />
-                    <input
-                      required
-                      maxLength={6}
-                      placeholder="6-digit pincode"
-                      value={addrForm.pincode}
-                      onChange={(e) => setAddrForm({ ...addrForm, pincode: e.target.value.replace(/\D/g, '') })}
-                      className="rounded-xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] px-3 py-2 text-xs"
-                    />
-                    <input
-                      required
-                      maxLength={100}
-                      placeholder="City / District"
-                      value={addrForm.city}
-                      onChange={(e) => setAddrForm({ ...addrForm, city: e.target.value })}
-                      className="rounded-xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] px-3 py-2 text-xs"
-                    />
-                  </div>
-                  <input
-                    required
-                    maxLength={200}
-                    placeholder="Street address, landmark, house no."
-                    value={addrForm.street}
-                    onChange={(e) => setAddrForm({ ...addrForm, street: e.target.value })}
-                    className="w-full rounded-xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] px-3 py-2 text-xs"
-                  />
-                  <label className="flex items-center gap-2 text-xs cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={addrForm.isDefault}
-                      onChange={(e) => setAddrForm({ ...addrForm, isDefault: e.target.checked })}
-                    />
-                    Set as default checkout address
-                  </label>
-                  {addrErr && (
-                    <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{addrErr}</p>
-                  )}
-                  <div className="flex items-center gap-2">
-                    <button type="submit" className="px-4 py-2 rounded-xl bg-lime-neon text-forest-950 font-extrabold text-xs cursor-pointer">
-                      {editingAddrId ? 'Update Address' : 'Save Address'}
+            {/* Body */}
+            <div className="flex-1 p-5 space-y-5">
+              {tab === 'profile' && (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-3 gap-2.5 text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenWishlist();
+                      }}
+                      className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3 hover:border-[var(--color-accent)] cursor-pointer transition-colors"
+                    >
+                      <p className="pb-font-display text-xl font-extrabold">{wishlistCount}</p>
+                      <p className="text-[11px] text-[var(--pb-ink-muted)]">Wishlist</p>
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setShowAddrForm(false); setEditingAddrId(null); }}
-                      className="px-3 py-2 rounded-xl border border-[var(--pb-border)] text-xs font-bold cursor-pointer"
+                      onClick={() => setTab('orders')}
+                      className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3 hover:border-[var(--color-accent)] cursor-pointer transition-colors"
                     >
-                      Cancel
+                      <p className="pb-font-display text-xl font-extrabold">{orders.length}</p>
+                      <p className="text-[11px] text-[var(--pb-ink-muted)]">Orders</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onJumpToGarden();
+                      }}
+                      className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3 hover:border-[var(--color-accent)] cursor-pointer transition-colors"
+                    >
+                      <p className="pb-font-display text-xl font-extrabold">{gardenCount}</p>
+                      <p className="text-[11px] text-[var(--pb-ink-muted)]">My Garden</p>
                     </button>
                   </div>
-                </form>
+
+                  <form onSubmit={handleProfileSubmit} className="space-y-3.5">
+                    <TextInput
+                      label="Display name"
+                      isRequired
+                      value={displayName}
+                      onChange={(val) => setDisplayName(val.slice(0, 80))}
+                    />
+                    <TextInput
+                      label="City / Region"
+                      isRequired
+                      value={city}
+                      onChange={(val) => setCity(val.slice(0, 120))}
+                    />
+                    <TextInput
+                      label="Photo URL"
+                      type="url"
+                      isOptional
+                      description="Must start with https:// (or leave blank)"
+                      value={photoUrl}
+                      onChange={(val) => setPhotoUrl(val.slice(0, 500))}
+                      placeholder="https://example.com/avatar.jpg"
+                    />
+
+                    {profileErr && (
+                      <div role="alert">
+                        <Banner status="error" title={profileErr} />
+                      </div>
+                    )}
+                    {profileMsg && (
+                      <div role="status">
+                        <Banner status="success" title={profileMsg} />
+                      </div>
+                    )}
+
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="lg"
+                      width="100%"
+                      isLoading={authBusy}
+                      label="Save Profile Changes"
+                    />
+                  </form>
+                </div>
               )}
 
-              {addresses.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[var(--pb-border)] p-6 text-center text-xs text-[var(--pb-ink-muted)]">
-                  No saved addresses yet. Add one to speed up checkout!
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {addresses.map((a) => (
-                    <div key={a.id} className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-4 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="pb-font-pixel text-[9px] px-2 py-0.5 rounded bg-[var(--pb-surface-solid)] border border-[var(--pb-border)]">
-                            {a.label}
-                          </span>
-                          {a.isDefault && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-forest-700 dark:text-lime-neon">
-                              <Star className="w-3 h-3 fill-current" /> Default
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 text-[11px]">
-                          {!a.isDefault && (
-                            <button type="button" onClick={() => void onSetDefaultAddress(a.id)} className="underline cursor-pointer">
-                              Make Default
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingAddrId(a.id);
-                              setAddrForm({
-                                label: a.label,
-                                fullName: a.fullName,
-                                phone: a.phone,
-                                pincode: a.pincode,
-                                city: a.city,
-                                street: a.street,
-                                isDefault: a.isDefault,
-                              });
-                              setShowAddrForm(true);
-                            }}
-                            className="underline cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Delete ${a.label} address`}
-                            onClick={() => void onDeleteAddress(a.id)}
-                            className="text-rose-600 dark:text-rose-300 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+              {tab === 'addresses' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs text-[var(--pb-ink-muted)]">
+                      Saved delivery addresses auto-fill during checkout.
+                    </p>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={<Plus className="w-3.5 h-3.5" />}
+                      label="Add"
+                      onClick={() => {
+                        setEditingAddrId(null);
+                        setAddrForm({ ...EMPTY_ADDR, fullName: userProfile?.name || '' });
+                        setAddrErr(null);
+                        setShowAddrForm((v) => !v);
+                      }}
+                    />
+                  </div>
+
+                  {showAddrForm && (
+                    <form onSubmit={handleAddressSubmit} className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-4 space-y-3">
+                      <div className="flex items-center gap-2">
+                        {(['Home', 'Work', 'Other'] as const).map((lbl) => (
+                          <Button
+                            key={lbl}
+                            variant={addrForm.label === lbl ? 'primary' : 'secondary'}
+                            size="sm"
+                            label={lbl}
+                            onClick={() => setAddrForm({ ...addrForm, label: lbl })}
+                          />
+                        ))}
                       </div>
-                      <p className="text-sm font-bold">{a.fullName} · {a.phone}</p>
-                      <p className="text-xs text-[var(--pb-ink-muted)]">{a.street}, {a.city} — {a.pincode}</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <TextInput
+                          label="Full name"
+                          isLabelHidden
+                          isRequired
+                          placeholder="Full name"
+                          value={addrForm.fullName}
+                          onChange={(val) => setAddrForm({ ...addrForm, fullName: val.slice(0, 80) })}
+                        />
+                        <TextInput
+                          label="Phone number"
+                          isLabelHidden
+                          type="tel"
+                          isRequired
+                          placeholder="Phone number"
+                          value={addrForm.phone}
+                          onChange={(val) => setAddrForm({ ...addrForm, phone: val.slice(0, 20) })}
+                        />
+                        <TextInput
+                          label="6-digit pincode"
+                          isLabelHidden
+                          inputMode="numeric"
+                          isRequired
+                          placeholder="6-digit pincode"
+                          value={addrForm.pincode}
+                          onChange={(val) => setAddrForm({ ...addrForm, pincode: val.replace(/\D/g, '').slice(0, 6) })}
+                        />
+                        <TextInput
+                          label="City / District"
+                          isLabelHidden
+                          isRequired
+                          placeholder="City / District"
+                          value={addrForm.city}
+                          onChange={(val) => setAddrForm({ ...addrForm, city: val.slice(0, 100) })}
+                        />
+                      </div>
+                      <TextInput
+                        label="Street address"
+                        isLabelHidden
+                        isRequired
+                        placeholder="Street address, landmark, house no."
+                        value={addrForm.street}
+                        onChange={(val) => setAddrForm({ ...addrForm, street: val.slice(0, 200) })}
+                      />
+                      <label className="flex items-center gap-2 text-xs cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={addrForm.isDefault}
+                          onChange={(e) => setAddrForm({ ...addrForm, isDefault: e.target.checked })}
+                        />
+                        Set as default checkout address
+                      </label>
+                      {addrErr && (
+                        <div role="alert">
+                          <Banner status="error" title={addrErr} />
+                        </div>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          size="sm"
+                          label={editingAddrId ? 'Update Address' : 'Save Address'}
+                        />
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          label="Cancel"
+                          onClick={() => {
+                            setShowAddrForm(false);
+                            setEditingAddrId(null);
+                          }}
+                        />
+                      </div>
+                    </form>
+                  )}
+
+                  {addresses.length === 0 ? (
+                    <EmptyState
+                      isCompact
+                      title="No saved addresses yet"
+                      description="Add one to speed up checkout!"
+                    />
+                  ) : (
+                    <div className="space-y-2.5">
+                      {addresses.map((a) => (
+                        <div key={a.id} className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-4 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <Badge variant="neutral" label={a.label} />
+                              {a.isDefault && (
+                                <Badge variant="green" icon={<Star className="w-3 h-3 fill-current" />} label="Default" />
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 text-[11px]">
+                              {!a.isDefault && (
+                                <button type="button" onClick={() => void onSetDefaultAddress(a.id)} className="underline cursor-pointer">
+                                  Make Default
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingAddrId(a.id);
+                                  setAddrForm({
+                                    label: a.label,
+                                    fullName: a.fullName,
+                                    phone: a.phone,
+                                    pincode: a.pincode,
+                                    city: a.city,
+                                    street: a.street,
+                                    isDefault: a.isDefault,
+                                  });
+                                  setShowAddrForm(true);
+                                }}
+                                className="underline cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                isIconOnly
+                                icon={<Trash2 className="w-3.5 h-3.5 text-[var(--color-text-error)]" />}
+                                label={`Delete ${a.label} address`}
+                                onClick={() => void onDeleteAddress(a.id)}
+                              />
+                            </div>
+                          </div>
+                          <p className="text-sm font-bold">{a.fullName} · {a.phone}</p>
+                          <p className="text-xs text-[var(--pb-ink-muted)]">{a.street}, {a.city} — {a.pincode}</p>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </div>
               )}
-            </div>
-          )}
 
-          {tab === 'orders' && (
-            <div className="space-y-3">
-              {orders.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[var(--pb-border)] p-6 text-center text-xs text-[var(--pb-ink-muted)]">
-                  No orders yet. Your botanical deliveries will appear here!
-                </div>
-              ) : (
-                orders.map((o) => {
-                  const existingReturn = returns.find((r) => r.orderCode === o.id);
-                  return (
-                    <div key={o.id} className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-4 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="pb-font-pixel text-[10px] text-forest-700 dark:text-lime-neon">{o.id}</span>
-                        <span className="text-xs font-extrabold">{formatINR(o.total)}</span>
-                      </div>
-                      <p className="text-xs text-[var(--pb-ink-muted)] line-clamp-2">
-                        {o.itemsSummary || `${o.itemsCount ?? o.items.length} item(s)`}
-                      </p>
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
-                        <span className="font-bold">{STAGE_LABELS[o.stage] || 'Processing'} · {o.paymentMethod}</span>
-                        <div className="flex items-center gap-3">
-                          {onViewInvoice && (
-                            <button
-                              type="button"
-                              onClick={() => onViewInvoice(o)}
-                              className="underline font-bold cursor-pointer"
-                            >
-                              Invoice
-                            </button>
+              {tab === 'orders' && (
+                <div className="space-y-3">
+                  {orders.length === 0 ? (
+                    <EmptyState
+                      isCompact
+                      title="No orders yet"
+                      description="Your botanical deliveries will appear here!"
+                    />
+                  ) : (
+                    orders.map((o) => {
+                      const existingReturn = returns.find((r) => r.orderCode === o.id);
+                      return (
+                        <div key={o.id} className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-4 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="pb-font-pixel text-[10px] text-[var(--color-text-success)]">{o.id}</span>
+                            <span className="text-xs font-extrabold tabular-nums">{formatINR(o.total)}</span>
+                          </div>
+                          <p className="text-xs text-[var(--pb-ink-muted)] line-clamp-2">
+                            {o.itemsSummary || `${o.itemsCount ?? o.items.length} item(s)`}
+                          </p>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                            <span className="font-bold">{STAGE_LABELS[o.stage] || 'Processing'} · {o.paymentMethod}</span>
+                            <div className="flex items-center gap-3">
+                              {onViewInvoice && (
+                                <button type="button" onClick={() => onViewInvoice(o)} className="underline font-bold cursor-pointer">
+                                  Invoice
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClose();
+                                  onOpenCartTracker();
+                                }}
+                                className="underline font-bold cursor-pointer"
+                              >
+                                Track
+                              </button>
+                              {onRequestReturn && !existingReturn && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReturnOrderCode(returnOrderCode === o.id ? null : o.id);
+                                    setReturnDetails('');
+                                  }}
+                                  className="underline font-bold text-[var(--pb-ink-muted)] hover:text-[var(--pb-ink)] cursor-pointer"
+                                >
+                                  Return
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {existingReturn && (
+                            <div className="flex items-center gap-2 text-[11px]">
+                              <Badge variant="info" label={`Return: ${existingReturn.status}`} />
+                              <span className="text-[var(--pb-ink-muted)]">({existingReturn.reason})</span>
+                            </div>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => { onClose(); onOpenCartTracker(); }}
-                            className="underline font-bold cursor-pointer"
-                          >
-                            Track
-                          </button>
-                          {onRequestReturn && !existingReturn && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReturnOrderCode(returnOrderCode === o.id ? null : o.id);
+
+                          {onRequestReturn && returnOrderCode === o.id && (
+                            <form
+                              onSubmit={async (e) => {
+                                e.preventDefault();
+                                await onRequestReturn(o.id, returnReason, returnDetails.trim());
+                                setReturnOrderCode(null);
                                 setReturnDetails('');
                               }}
-                              className="underline font-bold text-[var(--pb-ink-muted)] hover:text-[var(--pb-ink)] cursor-pointer"
+                              className="pt-2 border-t border-[var(--pb-border)] space-y-2 text-xs"
                             >
-                              Return
-                            </button>
+                              <select
+                                value={returnReason}
+                                onChange={(e) => setReturnReason(e.target.value as ReturnRequest['reason'])}
+                                className="w-full rounded-[var(--radius-element)] border border-[var(--color-border-control)] bg-[var(--pb-surface-solid)] px-2.5 py-2 text-xs"
+                              >
+                                <option value="Damaged Plant">Damaged Plant</option>
+                                <option value="Wrong Item">Wrong Item</option>
+                                <option value="Delayed Delivery">Delayed Delivery</option>
+                                <option value="Changed Mind">Changed Mind</option>
+                                <option value="Other">Other</option>
+                              </select>
+                              <textarea
+                                rows={2}
+                                maxLength={500}
+                                value={returnDetails}
+                                onChange={(e) => setReturnDetails(e.target.value)}
+                                placeholder="Share a quick note about the issue (optional)"
+                                className="w-full rounded-[var(--radius-element)] border border-[var(--color-border-control)] bg-[var(--pb-surface-solid)] px-2.5 py-2 text-xs"
+                              />
+                              <div className="flex items-center gap-2">
+                                <Button type="submit" variant="primary" size="sm" label="Submit Request" />
+                                <Button variant="secondary" size="sm" label="Cancel" onClick={() => setReturnOrderCode(null)} />
+                              </div>
+                            </form>
                           )}
                         </div>
-                      </div>
+                      );
+                    })
+                  )}
+                  <p className="text-[11px] text-[var(--pb-ink-muted)] leading-relaxed">
+                    Order fulfillment stages are updated by Planet Bloom nursery staff.
+                  </p>
+                </div>
+              )}
 
-                      {existingReturn && (
-                        <p className="text-[11px] rounded-xl bg-[var(--pb-surface-muted)] px-3 py-1.5 font-medium">
-                          Return status: <strong>{existingReturn.status}</strong> ({existingReturn.reason})
-                        </p>
-                      )}
-
-                      {onRequestReturn && returnOrderCode === o.id && (
-                        <form
-                          onSubmit={async (e) => {
-                            e.preventDefault();
-                            await onRequestReturn(o.id, returnReason, returnDetails.trim());
-                            setReturnOrderCode(null);
-                            setReturnDetails('');
-                          }}
-                          className="pt-2 border-t border-[var(--pb-border)] space-y-2 text-xs"
-                        >
-                          <select
-                            value={returnReason}
-                            onChange={(e) => setReturnReason(e.target.value as ReturnRequest['reason'])}
-                            className="w-full rounded-lg border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] px-2.5 py-2 text-xs"
-                          >
-                            <option value="Damaged Plant">Damaged Plant</option>
-                            <option value="Wrong Item">Wrong Item</option>
-                            <option value="Delayed Delivery">Delayed Delivery</option>
-                            <option value="Changed Mind">Changed Mind</option>
-                            <option value="Other">Other</option>
-                          </select>
-                          <textarea
-                            rows={2}
-                            maxLength={500}
-                            value={returnDetails}
-                            onChange={(e) => setReturnDetails(e.target.value)}
-                            placeholder="Share a quick note about the issue (optional)"
-                            className="w-full rounded-lg border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] px-2.5 py-2 text-xs"
-                          />
-                          <div className="flex items-center gap-2">
-                            <button type="submit" className="px-3 py-1.5 rounded-lg bg-lime-neon text-forest-950 font-extrabold cursor-pointer">
-                              Submit Request
-                            </button>
-                            <button type="button" onClick={() => setReturnOrderCode(null)} className="px-3 py-1.5 rounded-lg border border-[var(--pb-border)] font-bold cursor-pointer">
-                              Cancel
-                            </button>
-                          </div>
-                        </form>
-                      )}
+              {tab === 'notifications' && (
+                <div className="space-y-3">
+                  {notifications.length > 0 && (
+                    <div className="flex justify-end">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        label="Clear all"
+                        onClick={() => void onClearNotifications()}
+                      />
                     </div>
-                  );
-                })
+                  )}
+                  {notifications.length === 0 ? (
+                    <EmptyState
+                      isCompact
+                      title="All caught up!"
+                      description="Order updates and account alerts will show here."
+                    />
+                  ) : (
+                    notifications.map((n) => (
+                      <div
+                        key={n.id}
+                        className={`rounded-2xl border p-3.5 space-y-1 ${
+                          n.read
+                            ? 'border-[var(--pb-border)] bg-[var(--pb-bg)] opacity-75'
+                            : 'border-[var(--color-border-green)] bg-[var(--color-background-green)]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-xs font-extrabold">{n.title}</p>
+                          {!n.read && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              icon={<Check className="w-3 h-3" />}
+                              label="Read"
+                              onClick={() => void onMarkNotificationRead(n.id)}
+                            />
+                          )}
+                        </div>
+                        <p className="text-xs text-[var(--pb-ink-muted)] leading-relaxed">{n.body}</p>
+                        <p className="text-[10px] text-[var(--pb-ink-muted)]">
+                          {new Date(n.createdAt).toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
               )}
-              <p className="text-[11px] text-[var(--pb-ink-muted)] leading-relaxed">
-                Order fulfillment stages are updated by Planet Bloom nursery staff.
-              </p>
-            </div>
-          )}
 
-          {tab === 'notifications' && (
-            <div className="space-y-3">
-              {notifications.length > 0 && (
-                <div className="flex justify-end">
-                  <button type="button" onClick={() => void onClearNotifications()} className="text-xs underline text-[var(--pb-ink-muted)] cursor-pointer">
-                    Clear all
-                  </button>
-                </div>
-              )}
-              {notifications.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[var(--pb-border)] p-6 text-center text-xs text-[var(--pb-ink-muted)]">
-                  All caught up! Order updates and account alerts will show here.
-                </div>
-              ) : (
-                notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className={`rounded-2xl border p-3.5 space-y-1 ${
-                      n.read
-                        ? 'border-[var(--pb-border)] bg-[var(--pb-bg)] opacity-75'
-                        : 'border-lime-neon/60 bg-lime-neon/10'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-xs font-extrabold">{n.title}</p>
-                      {!n.read && (
+              {tab === 'security' && (
+                <div className="space-y-6">
+                  {isEmailPasswordUser ? (
+                    <form onSubmit={handlePasswordChange} className="space-y-3">
+                      <h3 className="text-sm font-extrabold">Change Password</h3>
+                      <div className="relative">
+                        <label htmlFor="prof-cur-pass" className="sr-only">
+                          Current password
+                        </label>
+                        <input
+                          id="prof-cur-pass"
+                          type={showCurPass ? 'text' : 'password'}
+                          required
+                          autoComplete="current-password"
+                          value={curPass}
+                          onChange={(e) => setCurPass(e.target.value)}
+                          placeholder="Current password"
+                          className="w-full min-h-[40px] rounded-[var(--radius-element)] border border-[var(--color-border-control)] bg-[var(--pb-surface-solid)] px-3.5 pr-11 py-2 text-sm"
+                        />
                         <button
                           type="button"
-                          onClick={() => void onMarkNotificationRead(n.id)}
-                          className="inline-flex items-center gap-0.5 text-[10px] font-bold underline cursor-pointer shrink-0"
+                          onClick={() => setShowCurPass((v) => !v)}
+                          aria-label={showCurPass ? 'Hide current password' : 'Show current password'}
+                          aria-pressed={showCurPass}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[var(--pb-ink-muted)] hover:text-[var(--pb-ink)] cursor-pointer"
                         >
-                          <Check className="w-3 h-3" /> Read
+                          {showCurPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
+                      </div>
+                      <div className="relative">
+                        <label htmlFor="prof-new-pass" className="sr-only">
+                          New password
+                        </label>
+                        <input
+                          id="prof-new-pass"
+                          type={showNewPass ? 'text' : 'password'}
+                          required
+                          minLength={8}
+                          autoComplete="new-password"
+                          value={newPass}
+                          onChange={(e) => setNewPass(e.target.value)}
+                          placeholder="New password (min. 8 characters)"
+                          className="w-full min-h-[40px] rounded-[var(--radius-element)] border border-[var(--color-border-control)] bg-[var(--pb-surface-solid)] px-3.5 pr-11 py-2 text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewPass((v) => !v)}
+                          aria-label={showNewPass ? 'Hide new password' : 'Show new password'}
+                          aria-pressed={showNewPass}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[var(--pb-ink-muted)] hover:text-[var(--pb-ink)] cursor-pointer"
+                        >
+                          {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                      {secErr && (
+                        <div role="alert">
+                          <Banner status="error" title={secErr} />
+                        </div>
                       )}
-                    </div>
-                    <p className="text-xs text-[var(--pb-ink-muted)] leading-relaxed">{n.body}</p>
-                    <p className="text-[10px] text-[var(--pb-ink-muted)]">
-                      {new Date(n.createdAt).toLocaleString('en-IN')}
-                    </p>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
+                      {secMsg && (
+                        <div role="status">
+                          <Banner status="success" title={secMsg} />
+                        </div>
+                      )}
+                      <Button
+                        type="submit"
+                        variant="secondary"
+                        size="lg"
+                        width="100%"
+                        isLoading={authBusy}
+                        label="Update Password"
+                      />
+                    </form>
+                  ) : (
+                    <Banner
+                      status="info"
+                      title="Signed in with Google"
+                      description="Password management is handled securely inside your Google Account settings."
+                    />
+                  )}
 
-          {tab === 'security' && (
-            <div className="space-y-6">
-              {isEmailPasswordUser ? (
-                <form onSubmit={handlePasswordChange} className="space-y-3">
-                  <h3 className="text-sm font-extrabold">Change Password</h3>
-                  <input
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    value={curPass}
-                    onChange={(e) => setCurPass(e.target.value)}
-                    placeholder="Current password"
-                    className="w-full rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] px-3.5 py-2.5 text-sm"
+                  <Button
+                    variant="secondary"
+                    size="lg"
+                    width="100%"
+                    isDisabled={authBusy}
+                    icon={<LogOut className="w-4 h-4" />}
+                    label="Sign Out"
+                    onClick={() => setConfirmSignOut(true)}
                   />
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={newPass}
-                    onChange={(e) => setNewPass(e.target.value)}
-                    placeholder="New password (min. 8 characters)"
-                    className="w-full rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] px-3.5 py-2.5 text-sm"
-                  />
-                  {secErr && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{secErr}</p>}
-                  {secMsg && <p className="text-xs text-forest-700 dark:text-lime-neon font-bold">{secMsg}</p>}
-                  <button
-                    type="submit"
-                    disabled={authBusy}
-                    className="w-full py-2.5 rounded-xl bg-forest-900 text-cream font-bold text-xs cursor-pointer disabled:opacity-60"
-                  >
-                    Update Password
-                  </button>
-                </form>
-              ) : (
-                <div className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-4 text-xs text-[var(--pb-ink-muted)]">
-                  Your account signs in with Google. Password management is handled securely inside your Google Account settings.
+
+                  <form onSubmit={handleDeleteAccount} className="rounded-2xl border border-[var(--color-border-error)] bg-[var(--color-error-muted)] p-4 space-y-3">
+                    <h3 className="text-sm font-extrabold text-[var(--color-text-error)]">Danger Zone · Delete Account</h3>
+                    <p className="text-xs text-[var(--pb-ink-muted)] leading-relaxed">
+                      Permanently deletes your Planet Bloom profile, saved addresses, cart, wishlist, garden tracker, notifications, and login account. Type <strong>DELETE</strong> to confirm.
+                    </p>
+                    {isEmailPasswordUser && (
+                      <div className="relative">
+                        <label htmlFor="prof-del-pass" className="sr-only">
+                          Current password to confirm deletion
+                        </label>
+                        <input
+                          id="prof-del-pass"
+                          type={showDelPass ? 'text' : 'password'}
+                          required
+                          value={delPass}
+                          onChange={(e) => setDelPass(e.target.value)}
+                          placeholder="Current password to confirm"
+                          className="w-full min-h-[38px] rounded-[var(--radius-element)] border border-[var(--color-border-error)] bg-[var(--pb-surface-solid)] px-3 py-2 pr-10 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowDelPass((v) => !v)}
+                          aria-label={showDelPass ? 'Hide password' : 'Show password'}
+                          aria-pressed={showDelPass}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[var(--pb-ink-muted)] hover:text-[var(--pb-ink)] cursor-pointer"
+                        >
+                          {showDelPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    )}
+                    <TextInput
+                      label="Type DELETE to confirm"
+                      isLabelHidden
+                      isRequired
+                      value={delConfirm}
+                      onChange={(val) => setDelConfirm(val)}
+                      placeholder="Type DELETE to confirm"
+                    />
+                    {delErr && (
+                      <div role="alert">
+                        <Banner status="error" title={delErr} />
+                      </div>
+                    )}
+                    <Button
+                      type="submit"
+                      variant="destructive"
+                      size="lg"
+                      width="100%"
+                      isLoading={authBusy}
+                      label="Permanently Delete My Account"
+                    />
+                  </form>
                 </div>
               )}
-
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={async () => {
-                  await signOutUser();
-                  onSignedOut();
-                  onClose();
-                }}
-                className="w-full py-2.5 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] text-xs font-bold inline-flex items-center justify-center gap-2 hover:border-lime-neon cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" /> Sign Out
-              </button>
-
-              <form onSubmit={handleDeleteAccount} className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 space-y-3">
-                <h3 className="text-sm font-extrabold text-rose-700 dark:text-rose-300">Danger Zone · Delete Account</h3>
-                <p className="text-xs text-[var(--pb-ink-muted)] leading-relaxed">
-                  Permanently deletes your Planet Bloom profile, saved addresses, cart, wishlist, garden tracker, notifications, and login account. Type <strong>DELETE</strong> to confirm.
-                </p>
-                {isEmailPasswordUser && (
-                  <input
-                    type="password"
-                    required
-                    value={delPass}
-                    onChange={(e) => setDelPass(e.target.value)}
-                    placeholder="Current password to confirm"
-                    className="w-full rounded-xl border border-rose-500/30 bg-[var(--pb-surface-solid)] px-3 py-2 text-xs"
-                  />
-                )}
-                <input
-                  type="text"
-                  required
-                  value={delConfirm}
-                  onChange={(e) => setDelConfirm(e.target.value)}
-                  placeholder='Type DELETE to confirm'
-                  className="w-full rounded-xl border border-rose-500/30 bg-[var(--pb-surface-solid)] px-3 py-2 text-xs"
-                />
-                {delErr && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300 font-bold">{delErr}</p>}
-                <button
-                  type="submit"
-                  disabled={authBusy}
-                  className="w-full py-2.5 rounded-xl bg-rose-600 text-white font-extrabold text-xs hover:bg-rose-700 cursor-pointer disabled:opacity-60"
-                >
-                  Permanently Delete My Account
-                </button>
-              </form>
             </div>
-          )}
-        </div>
-      </div>
-    </div>
+          </div>
+        )}
+      </Drawer>
+
+      <ConfirmModal
+        open={confirmSignOut}
+        title="Sign out of Planet Bloom?"
+        description="Your cloud-synced cart, orders, and garden stay safely saved in your account when you sign back in."
+        confirmLabel="Sign Out"
+        cancelLabel="Stay Signed In"
+        onCancel={() => setConfirmSignOut(false)}
+        onConfirm={async () => {
+          setConfirmSignOut(false);
+          await signOutUser();
+          onSignedOut();
+          onClose();
+        }}
+      />
+    </>
   );
 };

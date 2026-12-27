@@ -173,13 +173,13 @@ export const ParallaxSlides: React.FC<ParallaxSlidesProps> = ({
         className="relative z-10 mx-auto w-full max-w-[1380px] my-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center"
       >
         <div className="lg:col-span-5 space-y-5">
-          <p className="pb-slide-copy text-sm font-semibold opacity-90">{slide.tagline}</p>
+          <p className="pb-slide-copy text-sm font-semibold opacity-90 text-inherit">{slide.tagline}</p>
 
-          <h2 className="pb-slide-copy pb-font-display text-[clamp(2.5rem,4.8vw,4.25rem)] font-extrabold leading-[1.0] tracking-tight [text-wrap:balance]">
+          <h2 className="pb-slide-copy pb-font-display text-[clamp(2.25rem,4.8vw,4.25rem)] font-extrabold leading-[1.0] tracking-tight [text-wrap:balance] text-inherit">
             {slide.title}
           </h2>
 
-          <p className="pb-slide-copy text-[15px] sm:text-base leading-relaxed opacity-85 max-w-[44ch]">
+          <p className="pb-slide-copy text-[15px] sm:text-base leading-relaxed opacity-85 max-w-[44ch] text-inherit">
             {slide.description}
           </p>
 
@@ -234,7 +234,7 @@ export const ParallaxSlides: React.FC<ParallaxSlidesProps> = ({
                   >
                     {plant.name}
                   </button>
-                  <p className="text-xs opacity-75 mt-0.5 tabular-nums">
+                  <p className="text-xs opacity-75 mt-0.5 tabular-nums text-inherit">
                     {formatINR(plant.price)} · {plant.discountPct}% off
                   </p>
                 </div>

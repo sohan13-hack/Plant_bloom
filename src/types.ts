@@ -50,11 +50,13 @@ export type BotanicalArtKey =
 
 export interface PlantReview {
   id: string;
+  authorId?: string;
   author: string;
   city: string;
   rating: number;
   date: string;
   comment: string;
+  isRemote?: boolean;
 }
 
 export interface Plant {

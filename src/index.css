@@ -1,4 +1,14 @@
-@import "tailwindcss";
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/theme-matcha/fonts.css";
+@import "@astryxdesign/theme-matcha/theme.css";
+@import "@astryxdesign/core/tailwind-theme.css";
+@import "tailwindcss/utilities.css" layer(utilities);
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
@@ -6,51 +16,90 @@
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-pixel: "Silkscreen", ui-monospace, monospace;
 
-  --color-forest-950: #0a1913;
-  --color-forest-900: #112d21;
-  --color-forest-800: #193e2e;
-  --color-forest-700: #245741;
+  --color-forest-950: #12140e;
+  --color-forest-900: #1a1c14;
+  --color-forest-800: #2b3214;
+  --color-forest-700: #3e481d;
   --color-lime-neon: #c6ff3d;
   --color-lime-soft: #d9ff7a;
   --color-lavender: #c8b6ff;
   --color-lavender-deep: #7b5fd6;
   --color-sunset: #ff7fa8;
   --color-sunset-deep: #d94677;
-  --color-cream: #f7f3ea;
-  --color-cream-soft: #fcfaf5;
-  --color-cream-dim: #ebe3d3;
+  --color-cream: #f0f0e0;
+  --color-cream-soft: #ffffff;
+  --color-cream-dim: #dce3ce;
 }
 
 :root {
-  --pb-bg: #f7f3ea;
-  --pb-surface: rgba(252, 250, 245, 0.88);
-  --pb-surface-solid: #fcfaf5;
-  --pb-surface-muted: #ebe3d3;
-  --pb-ink: #112d21;
-  --pb-ink-muted: #3c594b;
-  --pb-border: rgba(17, 45, 33, 0.14);
+  /* Semantic green palette synced to Astryx Matcha light tokens */
+  --pb-green-primary: #3e481d;
+  --pb-green-dark: #12140e;
+  --pb-green-light: #c6ff3d;
+  --pb-accent: #d94677;
+  --pb-neutral-bg: #f0f0e0;
+  --pb-neutral-surface: #ffffff;
+  --pb-neutral-muted: #dce3ce;
+
+  --pb-bg: var(--pb-neutral-bg);
+  --pb-surface: rgba(255, 255, 255, 0.9);
+  --pb-surface-solid: var(--pb-neutral-surface);
+  --pb-surface-muted: var(--pb-neutral-muted);
+  --pb-ink: #3e481d;
+  --pb-ink-muted: #5a6b2a;
+  --pb-border: #dce3ce;
   --pb-glow-lime: rgba(198, 255, 61, 0.45);
   --pb-glow-pink: rgba(255, 127, 168, 0.42);
   --pb-glow-lav: rgba(200, 182, 255, 0.5);
-  --pb-taskbar-bg: linear-gradient(180deg, #f3ede0 0%, #ddd3be 100%);
+  --pb-taskbar-bg: linear-gradient(180deg, #f3f3e6 0%, #dce3ce 100%);
   --pb-taskbar-border-top: #ffffff;
-  --pb-taskbar-border-bottom: #8f8470;
+  --pb-taskbar-border-bottom: #7c8a54;
 }
 
 .dark {
-  --pb-bg: #0a1913;
-  --pb-surface: rgba(18, 40, 31, 0.9);
-  --pb-surface-solid: #12281f;
-  --pb-surface-muted: #1b382c;
-  --pb-ink: #f4efe6;
-  --pb-ink-muted: #a9c4b5;
-  --pb-border: rgba(200, 182, 255, 0.18);
+  /* Semantic green palette synced to Astryx Matcha dark tokens */
+  --pb-green-primary: #c0cba9;
+  --pb-green-dark: #12140e;
+  --pb-green-light: #d9ff7a;
+  --pb-accent: #ff7fa8;
+  --pb-neutral-bg: #12140e;
+  --pb-neutral-surface: #1a1c14;
+  --pb-neutral-muted: #1e2016;
+
+  --pb-bg: var(--pb-neutral-bg);
+  --pb-surface: rgba(26, 28, 20, 0.92);
+  --pb-surface-solid: var(--pb-neutral-surface);
+  --pb-surface-muted: var(--pb-neutral-muted);
+  --pb-ink: #c0cba9;
+  --pb-ink-muted: #a8bf6a;
+  --pb-border: rgba(192, 203, 169, 0.16);
   --pb-glow-lime: rgba(198, 255, 61, 0.32);
   --pb-glow-pink: rgba(255, 127, 168, 0.32);
   --pb-glow-lav: rgba(200, 182, 255, 0.32);
-  --pb-taskbar-bg: linear-gradient(180deg, #1b362b 0%, #0e2018 100%);
-  --pb-taskbar-border-top: rgba(198, 255, 61, 0.4);
-  --pb-taskbar-border-bottom: #050d0a;
+  --pb-taskbar-bg: linear-gradient(180deg, #212419 0%, #12140e 100%);
+  --pb-taskbar-border-top: rgba(192, 203, 169, 0.32);
+  --pb-taskbar-border-bottom: #050704;
+}
+
+[data-astryx-theme="matcha"] {
+  --pb-bg: var(--color-background-body);
+  --pb-surface: color-mix(in srgb, var(--color-background-surface) 90%, transparent);
+  --pb-surface-solid: var(--color-background-surface);
+  --pb-surface-muted: var(--color-background-card);
+  --pb-ink: var(--color-text-primary);
+  --pb-ink-muted: var(--color-text-secondary);
+  --pb-border: var(--color-border);
+}
+
+img,
+video,
+iframe {
+  max-width: 100%;
+  height: auto;
+}
+
+table {
+  max-width: 100%;
 }
 
 html {
@@ -58,13 +107,61 @@ html {
   background-color: var(--pb-bg);
   color: var(--pb-ink);
   font-family: var(--font-sans);
+  overflow-x: clip;
 }
 
 body {
   background-color: var(--pb-bg);
   color: var(--pb-ink);
-  overflow-x: hidden;
-  padding-bottom: 68px;
+  overflow-x: clip;
+  overflow-wrap: break-word;
+  padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Skip to content link (first focusable element) */
+.pb-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 200;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--pb-green-dark);
+  color: var(--pb-green-light);
+  border: 2px solid var(--pb-green-light);
+  font-size: 0.875rem;
+  font-weight: 700;
+  transform: translateY(-160%);
+  transition: transform 0.15s ease;
+}
+
+.pb-skip-link:focus,
+.pb-skip-link:focus-visible {
+  transform: translateY(0);
+}
+
+:focus-visible {
+  outline: 2px solid var(--pb-green-light);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--pb-green-primary);
+  outline-offset: 1px;
+}
+
+.dark input:focus-visible,
+.dark select:focus-visible,
+.dark textarea:focus-visible {
+  outline-color: var(--pb-green-light);
+}
+
+.pb-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Subtle film grain texture overlay */
@@ -294,5 +391,9 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .pb-grain,
+  .pb-holo-border {
+    animation: none !important;
   }
 }

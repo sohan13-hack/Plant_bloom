@@ -6,6 +6,15 @@ import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
 import { calculateAuthoritativeQuote, lookupIndianPincode } from './server/catalog';
+import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  createJournalEntryForUid,
+  deleteJournalEntryForUid,
+  getGmailLogsForUid,
+  getJournalEntriesForFirebaseUid,
+  getOrCreateUser,
+  recordGmailLogForUid,
+} from './src/db/users.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -309,6 +318,122 @@ async function startServer() {
       );
     }
     res.status(204).end();
+  });
+
+  // Authenticated Cloud SQL botanical care journal routes
+  app.get('/api/sql/journal', requireAuth, rateLimit(60, 60_000), async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? '';
+      const name = typeof req.user!.name === 'string' ? req.user!.name : undefined;
+      await getOrCreateUser(uid, email, name);
+      const entries = await getJournalEntriesForFirebaseUid(uid);
+      res.json({ entries });
+    } catch (error: unknown) {
+      console.error('Failed to fetch SQL journal entries:', error);
+      const message = error instanceof Error ? error.message : 'Failed to fetch journal entries.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/sql/journal', requireAuth, rateLimit(30, 60_000), async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? '';
+      const name = typeof req.user!.name === 'string' ? req.user!.name : undefined;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const plantName = safeStr(body.plantName, 100);
+      const note = safeStr(body.note, 600);
+      const rawDate = safeStr(body.careDate, 20);
+      const careDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+        ? rawDate
+        : new Date().toISOString().slice(0, 10);
+
+      if (!plantName || !note) {
+        res.status(400).json({ error: 'Plant name and care note are required.' });
+        return;
+      }
+
+      const entry = await createJournalEntryForUid(uid, email, name, {
+        plantName,
+        note,
+        careDate,
+      });
+      res.status(201).json({ entry });
+    } catch (error: unknown) {
+      console.error('Failed to create SQL journal entry:', error);
+      const message = error instanceof Error ? error.message : 'Failed to save journal entry.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.delete('/api/sql/journal/:id', requireAuth, rateLimit(30, 60_000), async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const entryId = Number(req.params.id);
+      if (!Number.isInteger(entryId) || entryId <= 0) {
+        res.status(400).json({ error: 'Invalid journal entry id.' });
+        return;
+      }
+      const deleted = await deleteJournalEntryForUid(uid, entryId);
+      if (!deleted) {
+        res.status(404).json({ error: 'Journal entry not found.' });
+        return;
+      }
+      res.json({ deleted: true, id: entryId });
+    } catch (error: unknown) {
+      console.error('Failed to delete SQL journal entry:', error);
+      const message = error instanceof Error ? error.message : 'Failed to delete journal entry.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Authenticated Cloud SQL Gmail activity log routes
+  app.get('/api/sql/gmail-logs', requireAuth, rateLimit(60, 60_000), async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? '';
+      const name = typeof req.user!.name === 'string' ? req.user!.name : undefined;
+      await getOrCreateUser(uid, email, name);
+      const logs = await getGmailLogsForUid(uid);
+      res.json({ logs });
+    } catch (error: unknown) {
+      console.error('Failed to fetch SQL Gmail logs:', error);
+      const message = error instanceof Error ? error.message : 'Failed to fetch Gmail activity logs.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/sql/gmail-logs', requireAuth, rateLimit(30, 60_000), async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? '';
+      const name = typeof req.user!.name === 'string' ? req.user!.name : undefined;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const gmailMessageId = safeStr(body.gmailMessageId, 128);
+      const recipientEmail = safeStr(body.recipientEmail, 200);
+      const subject = safeStr(body.subject, 240);
+      const category = safeStr(body.category, 60) || 'manual_compose';
+      const status = safeStr(body.status, 40) || 'sent';
+
+      if (!recipientEmail || !subject) {
+        res.status(400).json({ error: 'Recipient email and subject are required.' });
+        return;
+      }
+
+      const log = await recordGmailLogForUid(uid, email, name, {
+        gmailMessageId,
+        recipientEmail,
+        subject,
+        category,
+        status,
+      });
+      res.status(201).json({ log });
+    } catch (error: unknown) {
+      console.error('Failed to record SQL Gmail log:', error);
+      const message = error instanceof Error ? error.message : 'Failed to record Gmail log.';
+      res.status(500).json({ error: message });
+    }
   });
 
   // Unknown API routes return JSON 404 (never HTML)

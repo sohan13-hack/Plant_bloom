@@ -24,6 +24,15 @@ export const DraggableWindow: React.FC<DraggableWindowProps> = ({
 }) => {
   const dragOffset = useRef<{ dx: number; dy: number } | null>(null);
 
+  useEffect(() => {
+    if (!win.isOpen || win.minimized) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose(win.id);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [win.isOpen, win.minimized, win.id, onClose]);
+
   if (!win.isOpen || win.minimized) return null;
 
   const onHeaderDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -43,15 +52,26 @@ export const DraggableWindow: React.FC<DraggableWindowProps> = ({
     dragOffset.current = null;
   };
 
+  const safeLeft = Math.min(
+    win.x,
+    Math.max(8, (typeof window !== 'undefined' ? window.innerWidth : 1024) - 304),
+  );
+  const safeTop = Math.min(
+    win.y,
+    Math.max(20, (typeof window !== 'undefined' ? window.innerHeight : 768) - 220),
+  );
+
   return (
     <div
       style={{
-        left: Math.min(win.x, Math.max(8, (typeof window !== 'undefined' ? window.innerWidth : 1024) - 340)),
-        top: Math.min(win.y, Math.max(20, (typeof window !== 'undefined' ? window.innerHeight : 768) - 220)),
+        left: safeLeft,
+        top: safeTop,
         zIndex: win.z,
       }}
       onMouseDown={() => onFocus(win.id)}
-      className="fixed w-[min(370px,92vw)] rounded-xl pb-bevel bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] shadow-2xl overflow-hidden"
+      role="dialog"
+      aria-label={win.title}
+      className="fixed w-[min(370px,calc(100vw-16px))] rounded-xl pb-bevel bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] shadow-2xl overflow-hidden"
     >
       {/* Retro titlebar */}
       <div
@@ -61,7 +81,7 @@ export const DraggableWindow: React.FC<DraggableWindowProps> = ({
         className="flex items-center justify-between gap-2 px-3 py-2 cursor-move select-none bg-gradient-to-r from-[#112D21] via-[#245741] to-[#5B459E] text-cream"
       >
         <span className="pb-font-pixel text-[10px] tracking-wider truncate">{win.title}</span>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={(e) => {
@@ -69,7 +89,7 @@ export const DraggableWindow: React.FC<DraggableWindowProps> = ({
               onMinimize(win.id);
             }}
             aria-label={`Minimize ${win.title}`}
-            className="w-6 h-6 rounded bg-cream/90 text-forest-950 flex items-center justify-center hover:bg-lime-neon cursor-pointer"
+            className="w-8 h-8 rounded bg-cream/90 text-forest-950 flex items-center justify-center hover:bg-lime-neon cursor-pointer"
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
@@ -80,7 +100,7 @@ export const DraggableWindow: React.FC<DraggableWindowProps> = ({
               onClose(win.id);
             }}
             aria-label={`Close ${win.title}`}
-            className="w-6 h-6 rounded bg-sunset text-forest-950 flex items-center justify-center hover:brightness-95 cursor-pointer"
+            className="w-8 h-8 rounded bg-sunset text-forest-950 flex items-center justify-center hover:brightness-95 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>

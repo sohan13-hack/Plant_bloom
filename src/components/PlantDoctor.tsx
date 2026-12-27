@@ -55,6 +55,7 @@ export const PlantDoctor: React.FC<PlantDoctorProps> = ({
   const [photoName, setPhotoName] = useState<string>('');
   const [activeDiagnosis, setActiveDiagnosis] = useState<DiagnosisEntry>(DIAGNOSIS_DB[0]);
   const [searchNotice, setSearchNotice] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const diagnoseFromText = (raw: string) => {
     const q = raw.toLowerCase().trim();
@@ -91,11 +92,27 @@ export const PlantDoctor: React.FC<PlantDoctorProps> = ({
     diagnoseFromText(inputText || photoName);
   };
 
+  const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+  const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
+    setUploadError(null);
     if (!file) return;
-    setPhotoName(file.name);
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      setUploadError('Please upload a JPG, PNG, or WebP photo only.');
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setUploadError('Photo is too large. Please choose an image under 5 MB.');
+      return;
+    }
+    setPhotoName(file.name.slice(0, 100));
     const reader = new FileReader();
+    reader.onerror = () => {
+      setUploadError('Could not read that image file. Please try another photo.');
+    };
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         setPhotoPreview(reader.result);
@@ -147,7 +164,12 @@ export const PlantDoctor: React.FC<PlantDoctorProps> = ({
               <label className="px-4 py-3 rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] text-xs font-semibold flex items-center gap-2 hover:border-lavender cursor-pointer whitespace-nowrap">
                 <ImagePlus className="w-4 h-4 text-lavender-deep dark:text-lavender" />
                 Upload Photo
-                <input type="file" accept="image/*" onChange={handlePhotoUpload} className="sr-only" />
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handlePhotoUpload}
+                  className="sr-only"
+                />
               </label>
               <button
                 type="submit"
@@ -160,7 +182,7 @@ export const PlantDoctor: React.FC<PlantDoctorProps> = ({
 
           {photoPreview && (
             <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--pb-bg)] border border-[var(--pb-border)] w-fit">
-              <img src={photoPreview} alt="Uploaded leaf reference" className="w-14 h-14 object-cover rounded-lg" />
+              <img src={photoPreview} alt="Uploaded leaf reference" width={56} height={56} className="w-14 h-14 object-cover rounded-lg" />
               <div className="text-xs pr-2">
                 <p className="font-bold truncate max-w-[180px]">{photoName}</p>
                 <p className="text-[var(--pb-ink-muted)]">Stored locally in your browser</p>
@@ -203,6 +225,12 @@ export const PlantDoctor: React.FC<PlantDoctorProps> = ({
               );
             })}
           </div>
+
+          {uploadError && (
+            <p role="alert" className="text-xs font-semibold text-sunset-deep dark:text-sunset">
+              {uploadError}
+            </p>
+          )}
 
           {searchNotice && (
             <p className="text-xs font-medium text-forest-700 dark:text-lime-neon">{searchNotice}</p>

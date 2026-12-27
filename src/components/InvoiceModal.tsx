@@ -1,11 +1,15 @@
-import React, { useEffect } from 'react';
-import { Download, Printer, X } from 'lucide-react';
+import React from 'react';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Download, Mail, Printer } from 'lucide-react';
 import { Order } from '../types';
 import { formatINR } from '../utils/storage';
 
 interface InvoiceModalProps {
   order: Order | null;
   onClose: () => void;
+  onEmailOrder?: (order: Order) => void;
 }
 
 const STAGE_LABELS = ['Seed Planted', 'Sprouting', 'Moss Packed', 'On The Way', 'Bloomed!'];
@@ -34,10 +38,10 @@ function buildSafeInvoiceHtml(order: Order): string {
 <meta charset="utf-8"/>
 <title>Invoice ${escapeHtml(order.id)} - Planet Bloom</title>
 <style>
-  body { font-family: system-ui, -apple-system, sans-serif; color: #132A1F; max-width: 720px; margin: 32px auto; padding: 24px; border: 1px solid #d7e2d9; border-radius: 14px; }
+  body { font-family: system-ui, -apple-system, sans-serif; color: #3e481d; max-width: 720px; margin: 32px auto; padding: 24px; border: 1px solid #dce3ce; border-radius: 14px; }
   h1 { margin: 0 0 4px; font-size: 24px; }
-  .muted { color: #556B5E; font-size: 13px; margin: 0; }
-  .row { display: flex; justify-content: space-between; gap: 16px; margin-top: 20px; border-top: 1px solid #e5ece6; padding-top: 16px; font-size: 14px; }
+  .muted { color: #5a6b2a; font-size: 13px; margin: 0; }
+  .row { display: flex; justify-content: space-between; gap: 16px; margin-top: 20px; border-top: 1px solid #dce3ce; padding-top: 16px; font-size: 14px; }
   .total { font-size: 18px; font-weight: 800; }
   .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #e9f9bf; font-size: 12px; font-weight: 700; }
 </style>
@@ -75,19 +79,9 @@ function buildSafeInvoiceHtml(order: Order): string {
 </html>`;
 }
 
-export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) => {
-  useEffect(() => {
-    if (!order) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [order, onClose]);
-
-  if (!order) return null;
-
+export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose, onEmailOrder }) => {
   const handleDownload = () => {
+    if (!order) return;
     const html = buildSafeInvoiceHtml(order);
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -99,92 +93,102 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Invoice ${order.id}`}
-      onClick={onClose}
+    <Dialog
+      isOpen={Boolean(order)}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      width="min(520px, calc(100vw - 24px))"
+      padding={0}
+      aria-label={order ? `Invoice ${order.id}` : 'Invoice'}
     >
-      <div
-        className="w-full max-w-lg rounded-3xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-5 py-4 border-b border-[var(--pb-border)] flex items-center justify-between gap-2">
-          <div>
-            <h2 className="pb-font-display text-lg font-extrabold">Invoice · {order.id}</h2>
-            <p className="text-[11px] text-[var(--pb-ink-muted)]">
-              QQQP+78F Raghurampur, West Bengal · Test / Demo Mode
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close invoice"
-            className="p-2 rounded-xl hover:bg-[var(--pb-surface-muted)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+      {order && (
+        <>
+          <DialogHeader
+            title={`Invoice · ${order.id}`}
+            subtitle="QQQP+78F Raghurampur, West Bengal · Test / Demo Mode"
+            onOpenChange={(next) => {
+              if (!next) onClose();
+            }}
+            hasDivider
+          />
 
-        <div className="p-5 space-y-4 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3.5">
-            <div className="space-y-1">
-              <p className="font-bold text-[var(--pb-ink-muted)] uppercase text-[10px]">Order Details</p>
-              <p><strong>Date:</strong> {new Date(order.createdAt).toLocaleString('en-IN')}</p>
-              <p><strong>Payment:</strong> {order.paymentMethod}</p>
-              <p><strong>Stage:</strong> {STAGE_LABELS[order.stage] || 'Processing'}</p>
+          <div className="p-5 space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3.5">
+              <div className="space-y-1.5">
+                <p className="font-bold text-[var(--pb-ink-muted)] uppercase text-[10px]">Order Details</p>
+                <p><strong>Date:</strong> {new Date(order.createdAt).toLocaleString('en-IN')}</p>
+                <p><strong>Payment:</strong> {order.paymentMethod}</p>
+                <div>
+                  <Badge
+                    variant={order.stage >= 4 ? 'success' : 'green'}
+                    label={STAGE_LABELS[order.stage] || 'Processing'}
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <p className="font-bold text-[var(--pb-ink-muted)] uppercase text-[10px]">Ship To</p>
+                <p className="font-bold">{order.address.fullName}</p>
+                <p>{order.address.street}</p>
+                <p>{order.address.city} — {order.address.pincode}</p>
+                <p>Phone: {order.address.phone}</p>
+              </div>
             </div>
-            <div className="space-y-1">
-              <p className="font-bold text-[var(--pb-ink-muted)] uppercase text-[10px]">Ship To</p>
-              <p className="font-bold">{order.address.fullName}</p>
-              <p>{order.address.street}</p>
-              <p>{order.address.city} — {order.address.pincode}</p>
-              <p>Phone: {order.address.phone}</p>
-            </div>
-          </div>
 
-          <div className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3.5 space-y-1.5">
-            <p className="font-bold text-[var(--pb-ink-muted)] uppercase text-[10px]">Items</p>
-            <p className="leading-relaxed">
-              {order.itemsSummary || `${order.itemsCount ?? order.items.length} item(s)`}
-            </p>
-            {order.couponCode && (
-              <p className="text-forest-700 dark:text-lime-neon font-bold">
-                Coupon applied: {order.couponCode}
+            <div className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3.5 space-y-1.5">
+              <p className="font-bold text-[var(--pb-ink-muted)] uppercase text-[10px]">Items</p>
+              <p className="leading-relaxed">
+                {order.itemsSummary || `${order.itemsCount ?? order.items.length} item(s)`}
               </p>
-            )}
-          </div>
-
-          <div className="rounded-2xl bg-[var(--pb-surface-muted)]/60 p-3.5 space-y-1.5 tabular-nums">
-            <div className="flex justify-between">
-              <span className="text-[var(--pb-ink-muted)]">Discount Saved</span>
-              <span>−{formatINR(order.discount)}</span>
+              {order.couponCode && (
+                <p className="font-bold text-[var(--color-text-success)]">
+                  Coupon applied: {order.couponCode}
+                </p>
+              )}
             </div>
-            <div className="flex justify-between text-base font-extrabold pt-1 border-t border-[var(--pb-border)]">
-              <span>Grand Total</span>
-              <span>{formatINR(order.total)}</span>
+
+            <div className="rounded-2xl bg-[var(--pb-surface-muted)]/60 p-3.5 space-y-1.5 tabular-nums">
+              <div className="flex justify-between">
+                <span className="text-[var(--pb-ink-muted)]">Discount Saved</span>
+                <span>−{formatINR(order.discount)}</span>
+              </div>
+              <div className="flex justify-between text-base font-extrabold pt-1 border-t border-[var(--pb-border)]">
+                <span>Grand Total</span>
+                <span>{formatINR(order.total)}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <Button
+                variant="primary"
+                size="md"
+                width="100%"
+                icon={<Download className="w-4 h-4" aria-hidden="true" />}
+                label="Download Invoice"
+                onClick={handleDownload}
+              />
+              <Button
+                variant="secondary"
+                size="md"
+                width="100%"
+                icon={<Printer className="w-4 h-4" aria-hidden="true" />}
+                label="Print"
+                onClick={() => window.print()}
+              />
+              {onEmailOrder && (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  width="100%"
+                  icon={<Mail className="w-4 h-4" aria-hidden="true" />}
+                  label="Email via Gmail"
+                  onClick={() => onEmailOrder(order)}
+                />
+              )}
             </div>
           </div>
-
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <button
-              type="button"
-              onClick={handleDownload}
-              className="flex-1 py-2.5 rounded-xl bg-lime-neon text-forest-950 font-extrabold inline-flex items-center justify-center gap-2 hover:brightness-95 cursor-pointer"
-            >
-              <Download className="w-4 h-4" /> Download Invoice
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="flex-1 py-2.5 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] font-bold inline-flex items-center justify-center gap-2 hover:border-lime-neon cursor-pointer"
-            >
-              <Printer className="w-4 h-4" /> Print
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+    </Dialog>
   );
 };

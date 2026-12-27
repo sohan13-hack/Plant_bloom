@@ -89,50 +89,65 @@ export const EffectsLayer: React.FC<EffectsLayerProps> = ({
     return () => window.removeEventListener('pointermove', onMove);
   }, []);
 
+  const [ambientEnabled, setAmbientEnabled] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const evaluate = () => {
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      setAmbientEnabled(!reduced && window.innerWidth >= 640);
+    };
+    evaluate();
+    window.addEventListener('resize', evaluate);
+    return () => window.removeEventListener('resize', evaluate);
+  }, []);
+
   return (
     <>
       {/* Grain texture overlay */}
-      <div className="pb-grain" aria-hidden="true" />
+      <div className="pb-grain hidden sm:block" aria-hidden="true" />
 
-      {/* Day floating leaves OR Night glowing fireflies */}
-      <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden" aria-hidden="true">
-        {!isNight
-          ? LEAF_PARTICLES.map((leaf) => (
-              <svg
-                key={leaf.id}
-                width={leaf.size}
-                height={leaf.size}
-                viewBox="0 0 24 24"
-                className="absolute opacity-0"
-                style={{
-                  left: leaf.left,
-                  top: '-24px',
-                  animation: `pb-float-leaf ${leaf.duration} linear ${leaf.delay} infinite`,
-                }}
-              >
-                <path
-                  d="M12 2 C18 6 20 14 12 22 C4 14 6 6 12 2 Z"
-                  fill={leaf.color}
-                  fillOpacity="0.48"
+      {/* Day floating leaves OR Night glowing fireflies (desktop/tablet only for mobile smoothness) */}
+      {ambientEnabled && (
+        <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden" aria-hidden="true">
+          {!isNight
+            ? LEAF_PARTICLES.map((leaf) => (
+                <svg
+                  key={leaf.id}
+                  width={leaf.size}
+                  height={leaf.size}
+                  viewBox="0 0 24 24"
+                  className="absolute opacity-0"
+                  style={{
+                    left: leaf.left,
+                    top: '-24px',
+                    animation: `pb-float-leaf ${leaf.duration} linear ${leaf.delay} infinite`,
+                  }}
+                >
+                  <path
+                    d="M12 2 C18 6 20 14 12 22 C4 14 6 6 12 2 Z"
+                    fill={leaf.color}
+                    fillOpacity="0.48"
+                  />
+                </svg>
+              ))
+            : FIREFLIES.map((ff) => (
+                <span
+                  key={ff.id}
+                  className="absolute rounded-full"
+                  style={{
+                    left: ff.left,
+                    top: ff.top,
+                    width: ff.size,
+                    height: ff.size,
+                    backgroundColor: ff.color,
+                    boxShadow: `0 0 12px 3px ${ff.color}`,
+                    animation: `pb-firefly ${ff.duration} ease-in-out ${ff.delay} infinite`,
+                  }}
                 />
-              </svg>
-            ))
-          : FIREFLIES.map((ff) => (
-              <span
-                key={ff.id}
-                className="absolute rounded-full"
-                style={{
-                  left: ff.left,
-                  top: ff.top,
-                  width: ff.size,
-                  height: ff.size,
-                  backgroundColor: ff.color,
-                  boxShadow: `0 0 12px 3px ${ff.color}`,
-                  animation: `pb-firefly ${ff.duration} ease-in-out ${ff.delay} infinite`,
-                }}
-              />
-            ))}
-      </div>
+              ))}
+        </div>
+      )}
 
       {/* Desktop leaf cursor trail */}
       <div className="pointer-events-none fixed inset-0 z-50 overflow-hidden" aria-hidden="true">

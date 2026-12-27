@@ -83,7 +83,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email.lower() == 'santanu77jana@gmail.com'
+        ('email' in request.auth.token && request.auth.token.email.lower() == 'santanu77jana@gmail.com')
         || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -304,6 +304,25 @@ service cloud.firestore {
         && isValidString(data.authorName, 1, 60)
         && data.rating is int && data.rating >= 1 && data.rating <= 5
         && isValidReaction(data.reaction)
+        && isValidString(data.comment, 1, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlantReview(data, plantId) {
+      return data.keys().hasAll([
+          'plantId', 'authorId', 'author', 'city', 'rating', 'comment', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'plantId', 'authorId', 'author', 'city', 'rating', 'comment', 'createdAt', 'updatedAt'
+        ])
+        && data.plantId == plantId
+        && isValidId(data.plantId)
+        && data.plantId.size() <= 64
+        && isValidId(data.authorId)
+        && isValidString(data.author, 1, 60)
+        && isValidString(data.city, 1, 60)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
         && isValidString(data.comment, 1, 500)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -607,6 +626,33 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'reaction', 'comment', 'updatedAt']);
       allow delete: if (isSignedIn() && isValidId(feedbackId) && existing().authorId == request.auth.uid)
         || (isAdmin() && isValidId(feedbackId));
+    }
+
+    // 11. Public Persisted Product Reviews (verified create/edit own; owner or admin delete)
+    match /plants/{plantId}/reviews/{reviewId} {
+      allow get: if isValidId(plantId) && plantId.size() <= 64 && isValidId(reviewId);
+      allow list: if existing().plantId == plantId && existing().rating >= 1 && existing().rating <= 5;
+      allow create: if isVerifiedUser()
+        && isValidId(plantId)
+        && plantId.size() <= 64
+        && isValidId(reviewId)
+        && isValidPlantReview(incoming(), plantId)
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(plantId)
+        && plantId.size() <= 64
+        && isValidId(reviewId)
+        && isValidPlantReview(incoming(), plantId)
+        && existing().authorId == request.auth.uid
+        && incoming().authorId == existing().authorId
+        && incoming().plantId == existing().plantId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'updatedAt']);
+      allow delete: if (isSignedIn() && isValidId(plantId) && isValidId(reviewId) && existing().authorId == request.auth.uid)
+        || (isAdmin() && isValidId(plantId) && isValidId(reviewId));
     }
   }
 }

@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import { PLANTS } from '../data/plants';
 import { Plant } from '../types';
-import { audioEngine } from '../utils/audio';
 
 type SimSpecies = 'supari' | 'coconut' | 'mango' | 'lemon' | 'monstera';
 
@@ -129,7 +128,6 @@ export const PlantSimulatorHero: React.FC<PlantSimulatorHeroProps> = ({
 
   // Action handlers
   const handleWater = () => {
-    audioEngine.playDrop();
     simRef.current.waterBurst = 1.6;
     setWater((w) => Math.min(100, w + 22));
     setGrowth((g) => Math.min(100, g + 2.5));
@@ -137,14 +135,12 @@ export const PlantSimulatorHero: React.FC<PlantSimulatorHeroProps> = ({
   };
 
   const handleInsecticide = () => {
-    audioEngine.playPop();
     simRef.current.sprayBurst = 1.8;
     setPestCount(0);
     setStatusMsg('Neem insecticide mist cleared every leaf bug! Pest shield 100%.');
   };
 
   const handleFertilise = () => {
-    audioEngine.playBloom();
     simRef.current.fertBurst = 1.7;
     setNutrients((n) => Math.min(100, n + 28));
     setGrowth((g) => Math.min(100, g + 5.5));
@@ -152,20 +148,17 @@ export const PlantSimulatorHero: React.FC<PlantSimulatorHeroProps> = ({
   };
 
   const handleMist = () => {
-    audioEngine.playDrop();
     simRef.current.mistBurst = 1.4;
     setWater((w) => Math.min(100, w + 8));
     setStatusMsg('Fresh leaf mist cleared dust and perked up drooping fronds!');
   };
 
   const handleSpawnPests = () => {
-    audioEngine.playClick();
     setPestCount((c) => Math.min(6, Math.max(3, c + 2)));
     setStatusMsg('Oh no! Tiny pests landed on the leaves—spray Insecticide to clear them!');
   };
 
   const handleReset = () => {
-    audioEngine.playClick();
     setWater(60);
     setSunHeight(70);
     setNutrients(55);
@@ -722,7 +715,7 @@ export const PlantSimulatorHero: React.FC<PlantSimulatorHeroProps> = ({
       <div className="relative z-10 mx-auto w-full max-w-[1380px] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         {/* Left Copy & Interactive Plant Care Controls */}
         <div className="lg:col-span-5 space-y-5 text-left">
-          <div className="inline-flex items-center gap-2 text-xs font-medium text-[var(--pb-ink-muted)]">
+          <div className="inline-flex flex-wrap items-center gap-2 text-xs font-medium text-[var(--pb-ink-muted)]">
             <span className="pb-font-pixel text-[10px] tracking-wider text-forest-900 dark:text-lime-neon">
               3D PLANT CARE SIMULATOR
             </span>
@@ -747,7 +740,6 @@ export const PlantSimulatorHero: React.FC<PlantSimulatorHeroProps> = ({
                   key={sp.id}
                   type="button"
                   onClick={() => {
-                    audioEngine.playClick();
                     setSpecies(sp.id);
                     setStatusMsg(`Switched to ${sp.label} — ${sp.hint}.`);
                   }}

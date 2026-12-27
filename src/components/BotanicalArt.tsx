@@ -465,7 +465,10 @@ export const PlantMedia: React.FC<PlantMediaProps> = ({
         <img
           src={plant.imageUrl}
           alt={plant.name}
+          width={400}
+          height={400}
           loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className={`${className} transition-transform duration-500 ${isNight ? 'brightness-85 saturate-90' : ''}`}

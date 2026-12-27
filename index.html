@@ -3,26 +3,48 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Planet Bloom — 3D Plant Care Simulator &amp; Plant Shop</title>
+    <title>Plant Shop &amp; 3D Care Simulator | Planet Bloom</title>
     <meta
       name="description"
-      content="Explore an interactive 3D Plant Care Simulator, shop 37 indoor plants and Bengal orchard trees in INR, track watering schedules, diagnose plant issues, and sync your garden with Firebase."
+      content="Explore our 3D Plant Care Simulator, shop 37 indoor plants and Bengal orchard trees in INR, and track plant care with Planet Bloom."
     />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="canonical" href="https://plant-bloom.sohanjana2013.workers.dev" />
     <meta property="og:site_name" content="Planet Bloom" />
     <meta property="og:url" content="https://plant-bloom.sohanjana2013.workers.dev" />
-    <meta property="og:title" content="Planet Bloom — 3D Plant Care Simulator &amp; Plant Shop" />
+    <meta property="og:title" content="Plant Shop &amp; 3D Care Simulator | Planet Bloom" />
     <meta
       property="og:description"
-      content="Try our 3D Plant Care Simulator, browse 37 indoor plants, Supari, Coconut, Mango &amp; Lemon trees in INR, and manage your garden with Planet Bloom."
+      content="Explore our 3D Plant Care Simulator, shop 37 indoor plants and Bengal orchard trees in INR, and track plant care with Planet Bloom."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Planet Bloom — 3D Plant Care Simulator &amp; Plant Shop" />
+    <meta name="twitter:title" content="Plant Shop &amp; 3D Care Simulator | Planet Bloom" />
     <meta
       name="twitter:description"
-      content="Interactive 3D Plant Care Simulator, 37 curated plants and orchard trees in INR, Plant Doctor diagnostics, and cloud-synced garden tracking."
+      content="Explore our 3D Plant Care Simulator, shop 37 indoor plants and Bengal orchard trees in INR, and track plant care with Planet Bloom."
     />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('pb_night');
+          var isDark =
+            saved !== null
+              ? JSON.parse(saved) === true
+              : window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+        } catch (e) {
+          var fallbackDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.classList.toggle('dark', fallbackDark);
+          document.documentElement.setAttribute('data-theme', fallbackDark ? 'dark' : 'light');
+        }
+      })();
+    </script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -49,10 +71,66 @@
         }
       }
     </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How are plants packed for delivery across India?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Every pot is cocooned in breathable kraft sleeves with damp coco-moss around the root ball and shock-proof collars so stems arrive upright and hydrated."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do prices include the ceramic pot shown?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Each plant arrives in its classic breathable Terracotta pot included in the listed price. Upgrade to Cream Ceramic, Lavender Stone, or Forest Matte right on the product page."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is free delivery available?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes! Orders above ₹999 qualify for free moss-wrapped delivery across serviceable Indian pincodes. Below ₹999, standard shipping is a flat ₹79."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which coupon codes are active right now?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Try FIRSTLEAF (10% off any order), BLOOM15 (15% off above ₹799), or JUNGLE200 (flat ₹200 off above ₹1,299) inside the cart drawer."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Are Planet Bloom Plant Doctor tips medical advice?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Nope! All tips in the Plant Doctor hub come from our built-in sample plant care database and are meant as friendly general guidance for home gardeners."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Where is my cart, wishlist, and garden tracker saved?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Sign in with Google to sync your cart, wishlist, orders, and garden tracker with Firebase Cloud Firestore. While browsing as a guest, items stay in your browser using localStorage. Checkout is currently in demo/test mode with no real money charged yet."
+            }
+          }
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,700;1,9..40,400&family=Silkscreen:wght@400;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Silkscreen:wght@400;700&display=swap"
       rel="stylesheet"
     />
   </head>

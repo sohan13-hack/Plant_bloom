@@ -59,7 +59,7 @@ export const AboutSection: React.FC<AboutSectionProps> = ({
                   <p className="pb-font-pixel text-[10px] tracking-widest text-lime-neon">
                     FOUNDER · PLANET BLOOM
                   </p>
-                  <h3 className="pb-font-display text-3xl font-extrabold tracking-tight">
+                  <h3 className="pb-font-display text-3xl font-extrabold tracking-tight text-cream">
                     Sohan Jana
                   </h3>
                   <p className="text-xs text-cream/80 flex items-center justify-center gap-1.5 pt-1">

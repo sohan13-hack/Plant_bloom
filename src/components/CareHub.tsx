@@ -26,6 +26,7 @@ interface CareHubProps {
   onWaterGardenPlant: (gardenId: string) => void;
   onRemoveGardenPlant: (gardenId: string) => void;
   onToggleReminder: (reminderId: string) => void;
+  onCycleReminder?: (reminderId: string) => void;
   onAddToCart: (plant: Plant, e: React.MouseEvent<HTMLElement>) => void;
   onInspectPlant: (plant: Plant) => void;
   onCelebrate: (x: number, y: number) => void;
@@ -103,6 +104,7 @@ export const CareHub: React.FC<CareHubProps> = ({
   onWaterGardenPlant,
   onRemoveGardenPlant,
   onToggleReminder,
+  onCycleReminder,
   onAddToCart,
   onInspectPlant,
   onCelebrate,
@@ -183,8 +185,8 @@ export const CareHub: React.FC<CareHubProps> = ({
                     className="w-5 h-5 mb-2"
                     style={{ color: active ? undefined : item.color }}
                   />
-                  <p className="pb-font-display font-bold text-base">{item.title}</p>
-                  <p className={`text-[11px] mt-0.5 ${active ? 'opacity-85' : 'text-[var(--pb-ink-muted)]'}`}>
+                  <p className="pb-font-display font-bold text-base text-inherit">{item.title}</p>
+                  <p className={`text-[11px] mt-0.5 ${active ? 'opacity-85 text-inherit' : 'text-[var(--pb-ink-muted)]'}`}>
                     {item.rule}
                   </p>
                 </button>
@@ -330,32 +332,49 @@ export const CareHub: React.FC<CareHubProps> = ({
             </h3>
             <div className="space-y-2.5">
               {reminders.map((rem) => (
-                <button
+                <div
                   key={rem.id}
-                  type="button"
-                  onClick={() => onToggleReminder(rem.id)}
-                  className={`w-full p-3 rounded-xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+                  className={`w-full p-3 rounded-xl border flex items-center gap-2 transition-all ${
                     rem.done
-                      ? 'border-[var(--pb-border)] opacity-60 bg-[var(--pb-bg)]'
+                      ? 'border-[var(--pb-border)] bg-[var(--pb-bg)]/80'
                       : 'border-[var(--pb-border)] bg-[var(--pb-bg)] hover:border-lime-neon'
                   }`}
                 >
-                  <span
-                    className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border ${
-                      rem.done
-                        ? 'bg-lime-neon border-lime-neon text-forest-950'
-                        : 'border-[var(--pb-ink-muted)]'
+                  <button
+                    type="button"
+                    onClick={() => onToggleReminder(rem.id)}
+                    className={`flex-1 min-w-0 text-left flex items-center gap-3 cursor-pointer ${
+                      rem.done ? 'opacity-65' : ''
                     }`}
                   >
-                    {rem.done && <Check className="w-3.5 h-3.5" />}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className={`text-xs font-bold truncate ${rem.done ? 'line-through' : ''}`}>
-                      {rem.type}: {rem.plantName}
-                    </p>
-                    <p className="text-[11px] text-[var(--pb-ink-muted)]">{rem.dueLabel}</p>
-                  </div>
-                </button>
+                    <span
+                      className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border ${
+                        rem.done
+                          ? 'bg-lime-neon border-lime-neon text-forest-950'
+                          : 'border-[var(--pb-ink-muted)]'
+                      }`}
+                    >
+                      {rem.done && <Check className="w-3.5 h-3.5" />}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-xs font-bold truncate ${rem.done ? 'line-through' : ''}`}>
+                        {rem.type}: {rem.plantName}
+                      </p>
+                      <p className="text-[11px] text-[var(--pb-ink-muted)]">{rem.dueLabel}</p>
+                    </div>
+                  </button>
+                  {rem.done && onCycleReminder && (
+                    <button
+                      type="button"
+                      onClick={() => onCycleReminder(rem.id)}
+                      title="Schedule next cycle"
+                      className="px-2 py-1 rounded-lg border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] text-[10px] font-bold text-forest-700 dark:text-lime-neon hover:border-lime-neon cursor-pointer whitespace-nowrap flex items-center gap-1 shrink-0"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Next
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
           </div>
@@ -368,7 +387,7 @@ export const CareHub: React.FC<CareHubProps> = ({
               <p className="pb-font-pixel text-[10px] text-lime-neon mb-1">
                 LIFESTYLE MATCH QUIZ
               </p>
-              <h3 className="pb-font-display text-2xl sm:text-3xl font-extrabold">
+              <h3 className="pb-font-display text-2xl sm:text-3xl font-extrabold text-cream">
                 Meet your botanical soulmate in 4 clicks
               </h3>
             </div>
@@ -379,7 +398,7 @@ export const CareHub: React.FC<CareHubProps> = ({
                   setQuizStep(0);
                   setAnswers({});
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/25 text-xs font-semibold hover:border-lime-neon cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/25 text-xs font-semibold hover:border-lime-neon cursor-pointer text-cream"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Retake Quiz
@@ -392,7 +411,7 @@ export const CareHub: React.FC<CareHubProps> = ({
               <p className="text-xs text-lavender font-semibold">
                 Question {quizStep + 1} of {QUIZ_QUESTIONS.length}
               </p>
-              <h4 className="pb-font-display text-xl sm:text-2xl font-bold">
+              <h4 className="pb-font-display text-xl sm:text-2xl font-bold text-cream">
                 {QUIZ_QUESTIONS[quizStep].question}
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
@@ -403,7 +422,7 @@ export const CareHub: React.FC<CareHubProps> = ({
                     onClick={(e) => handleAnswer(QUIZ_QUESTIONS[quizStep].id, opt.value, e)}
                     className="p-4 rounded-2xl bg-white/10 border border-white/15 hover:border-lime-neon hover:bg-white/15 text-left transition-all cursor-pointer"
                   >
-                    <p className="font-bold text-sm">{opt.label}</p>
+                    <p className="font-bold text-sm text-cream">{opt.label}</p>
                     <p className="text-xs text-cream/75 mt-1">{opt.hint}</p>
                   </button>
                 ))}
@@ -430,7 +449,7 @@ export const CareHub: React.FC<CareHubProps> = ({
                     <div className="p-4 flex flex-col flex-1 gap-2 justify-between">
                       <div>
                         <p className="text-[11px] text-lime-neon font-bold tabular-nums">{score}% lifestyle match</p>
-                        <p className="pb-font-display font-bold text-base">{plant.name}</p>
+                        <p className="pb-font-display font-bold text-base text-cream">{plant.name}</p>
                         <p className="text-xs text-cream/80 tabular-nums">
                           {formatINR(plant.price)} · {plant.sunlight} sun · {plant.petSafe ? 'Pet safe' : 'Elevated shelf'}
                         </p>

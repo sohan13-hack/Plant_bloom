@@ -6,7 +6,6 @@ import {
   Info,
   MessageSquare,
   Moon,
-  Music,
   Search,
   ShoppingBag,
   Sparkles,
@@ -15,18 +14,12 @@ import {
   Store,
   Sun,
   Tag,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { WindowId } from '../types';
 
 interface RetroTaskbarProps {
   isNight: boolean;
   onToggleTheme: () => void;
-  musicOn: boolean;
-  onToggleMusic: () => void;
-  muted: boolean;
-  onToggleMute: () => void;
   cartCount: number;
   wishlistCount: number;
   dueReminders: number;
@@ -36,16 +29,11 @@ interface RetroTaskbarProps {
   onOpenCart: () => void;
   onOpenWindow: (id: WindowId) => void;
   onFocusSearch: () => void;
-  onPlayClick: () => void;
 }
 
 export const RetroTaskbar: React.FC<RetroTaskbarProps> = ({
   isNight,
   onToggleTheme,
-  musicOn,
-  onToggleMusic,
-  muted,
-  onToggleMute,
   cartCount,
   wishlistCount,
   dueReminders,
@@ -55,7 +43,6 @@ export const RetroTaskbar: React.FC<RetroTaskbarProps> = ({
   onOpenCart,
   onOpenWindow,
   onFocusSearch,
-  onPlayClick,
 }) => {
   const [startOpen, setStartOpen] = useState(false);
   const [timeStr, setTimeStr] = useState('');
@@ -95,7 +82,6 @@ export const RetroTaskbar: React.FC<RetroTaskbarProps> = ({
   }, []);
 
   const wrap = (fn: () => void) => () => {
-    onPlayClick();
     setStartOpen(false);
     fn();
   };
@@ -148,7 +134,7 @@ export const RetroTaskbar: React.FC<RetroTaskbarProps> = ({
       {/* START pop-up menu */}
       {startOpen && (
         <div
-          className="absolute bottom-[68px] left-2 sm:left-4 w-[264px] rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)]/95 backdrop-blur-xl text-[var(--pb-ink)] shadow-2xl overflow-hidden"
+          className="absolute bottom-[calc(68px+env(safe-area-inset-bottom,0px))] left-2 sm:left-4 w-[min(264px,calc(100vw-16px))] rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)]/95 backdrop-blur-xl text-[var(--pb-ink)] shadow-2xl overflow-hidden"
           role="menu"
           aria-label="Planet Bloom Menu"
         >
@@ -233,13 +219,12 @@ export const RetroTaskbar: React.FC<RetroTaskbarProps> = ({
       {/* Fixed Bottom Taskbar */}
       <nav
         aria-label="Planet Bloom Taskbar"
-        className="h-[58px] px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-4 bg-[var(--pb-surface-solid)]/92 backdrop-blur-xl text-[var(--pb-ink)] shadow-[0_-10px_30px_-10px_rgba(10,25,19,0.22)]"
+        className="min-h-[58px] pb-[env(safe-area-inset-bottom,0px)] px-2 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-4 bg-[var(--pb-surface-solid)]/92 backdrop-blur-xl text-[var(--pb-ink)] shadow-[0_-10px_30px_-10px_rgba(10,25,19,0.22)]"
       >
         {/* Left: START Menu Button */}
         <button
           type="button"
           onClick={() => {
-            onPlayClick();
             setStartOpen((s) => !s);
           }}
           aria-expanded={startOpen}
@@ -293,43 +278,13 @@ export const RetroTaskbar: React.FC<RetroTaskbarProps> = ({
         </div>
 
         {/* Right: Minimal System Tray */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              onPlayClick();
-              onToggleMusic();
-            }}
-            aria-label={musicOn ? 'Turn off lo-fi music' : 'Turn on lo-fi music'}
-            title={musicOn ? 'Lo-fi ON' : 'Lo-fi OFF'}
-            className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-neon ${
-              musicOn
-                ? 'bg-lavender text-forest-950 border-lavender-deep/40'
-                : 'bg-[var(--pb-bg)]/80 text-[var(--pb-ink)] border-[var(--pb-border)] hover:bg-[var(--pb-surface-muted)]/70'
-            }`}
-          >
-            <Music className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={muted ? 'Unmute click sounds' : 'Mute click sounds'}
-            title={muted ? 'SFX muted' : 'SFX on'}
-            className="hidden sm:flex w-9 h-9 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)]/80 text-[var(--pb-ink)] items-center justify-center cursor-pointer hover:bg-[var(--pb-surface-muted)]/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-neon"
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              onPlayClick();
-              onToggleTheme();
-            }}
+            onClick={onToggleTheme}
             aria-label={isNight ? 'Switch to day mode' : 'Switch to night mode'}
             title={isNight ? 'Day mode' : 'Night mode'}
-            className="w-9 h-9 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)]/80 text-[var(--pb-ink)] flex items-center justify-center cursor-pointer hover:bg-[var(--pb-surface-muted)]/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-neon"
+            className="w-10 h-10 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)]/80 text-[var(--pb-ink)] flex items-center justify-center cursor-pointer hover:bg-[var(--pb-surface-muted)]/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-neon"
           >
             {isNight ? (
               <Sun className="w-4 h-4 text-lime-neon" />

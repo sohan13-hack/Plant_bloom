@@ -52,7 +52,7 @@
 - **Plant Care Hub & Lifestyle Quiz**: Care guides (water, sunlight, soil, fertiliser, temperature), **My Garden** tracker, watering reminders, and an interactive plant-matching quiz.
 - **Plant Doctor Diagnostic Lab**: Built-in botanical guidance database with quick symptom chips (*yellow leaves*, *brown tips*, *pests*, *drooping*, *root rot*), photo upload preview, causes, step-by-step remedies, prevention tips, and an animated mascot. (Clearly labeled as general guidance.)
 - **Community Feedback, Query Tickets, FAQ & Chat Helper**: Star ratings, wilted-to-blooming emoji reactions, confetti-leaf thank-you burst, query tickets with auto-generated ticket numbers, accordion FAQ, and a floating helper widget.
-- **Clean Retro 90s × Gen Z Bottom Taskbar**: Quick-access **Products**, **Sale**, **Wishlist**, **Cart**, and **About** buttons with live count badges, plus a **START** menu containing all secondary sections, draggable desktop windows (*Wishlist*, *Orders*, *Stickers*, and hidden *Dewdrop Catcher* mini-game), procedural Web Audio lo-fi music (off by default), mutable click SFX, Day/Night toggle, and live IST clock.
+- **Clean Retro 90s × Gen Z Bottom Taskbar**: Quick-access **Products**, **Sale**, **Wishlist**, **Cart**, and **About** buttons with live count badges, plus a **START** menu containing all secondary sections, draggable desktop windows (*Wishlist*, *Orders*, *Stickers*, and hidden *Dewdrop Catcher* mini-game), Day/Night toggle, and live IST clock.
 - **Founder & Nursery Story (`#about`)**: Dedicated About section featuring founder **Sohan Jana**, **QQQP+78F Raghurampur, West Bengal**, and direct access to the live website.
 
 ---
@@ -62,7 +62,7 @@
 ```text
 ┌──────────────────────────────────────────────────────────────────────┐
 │                         Browser / Client SPA                         │
-│     React 19 · Vite · Tailwind CSS v4 · Three.js · GSAP · WebAudio   │
+│     React 19 · Vite · Tailwind CSS v4 · Three.js · GSAP              │
 └────────────────────────────────┬─────────────────────────────────────┘
                                  │
           ┌──────────────────────┼──────────────────────┐
@@ -77,9 +77,9 @@
 │   Slides         │   │ • 2D SVG Fallback│   │   (Bounded & Clamped) │
 │ • Shop & Search  │   │ • GSAP Timelines │   │ • localStorage Cache  │
 │ • Cart & Orders  │   │ • Day/Night Mode │   │ • React ErrorBoundary │
-│ • Care Hub/Quiz  │   │ • Procedural     │   └───────────┬───────────┘
-│ • Plant Doctor   │   │   Lo-Fi & SFX    │               │
-│ • About / Footer │   └──────────────────┘               │
+│ • Care Hub/Quiz  │   └──────────────────┘   └───────────┬───────────┘
+│ • Plant Doctor   │                                      │
+│ • About / Footer │                                      │
 │ • Retro Taskbar  │                                      │
 └──────────────────┘                                      ▼
                                      ┌────────────────────────────────┐
@@ -129,16 +129,22 @@ Planet Bloom uses a **named Firestore database** provisioned in `asia-southeast1
 
 | Collection Path | Access | Purpose |
 | :--- | :--- | :--- |
-| `/users/{userId}/private/profile` | Owner only | Isolated PII (`uid`, `displayName`, `email`, `city`) |
+| `/users/{userId}/private/profile` | Owner only | Isolated PII (`uid`, `displayName`, `email`, `city`, optional `https://` `photoUrl`) |
+| `/users/{userId}/addresses/{addressId}` | Owner only | Saved delivery addresses with default checkout toggle |
+| `/users/{userId}/notifications/{notifId}` | Owner only | Account, order, and care notification feed |
 | `/users/{userId}/cartItems/{itemId}` | Owner only | Shopping cart line items (`quantity` 1–50, `unitPrice` INR) |
 | `/users/{userId}/savedItems/{itemId}` | Owner only | Saved-for-later items |
 | `/users/{userId}/wishlist/{plantId}` | Owner only | Wishlisted plant IDs |
 | `/users/{userId}/garden/{gardenId}` | Owner only | My Garden tracked plants & watering dates |
-| `/users/{userId}/reminders/{reminderId}` | Owner only | Care reminders (Water, Mist, Fertilise, Rotate) |
-| `/users/{userId}/orders/{orderId}` | Owner only | Orders with shipping address PII & terminal lock (`stage == 4`) |
-| `/users/{userId}/orders/{orderId}/items/{itemId}` | Owner only | Immutable line items guarded by `existsAfter` / `getAfter` |
-| `/users/{userId}/tickets/{ticketId}` | Owner only | Support query tickets containing contact PII |
-| `/feedback/{feedbackId}` | Public read / Author write | Non-PII community feedback notes |
+| `/users/{userId}/reminders/{reminderId}` | Owner only | Care reminders (Water, Mist, Fertilise, Rotate) with next-cycle reschedule |
+| `/users/{userId}/orders/{orderId}` | Owner read/create · Admin update | Orders with shipping PII; stage updates locked to verified admins |
+| `/users/{userId}/orders/{orderId}/items/{itemId}` | Owner/Admin read · Owner create | Immutable line items guarded by `existsAfter` / `getAfter` |
+| `/users/{userId}/returns/{returnId}` | Owner create/read · Admin moderate | Return & refund requests (`Requested` → `Approved` / `Refunded` / `Rejected`) |
+| `/users/{userId}/tickets/{ticketId}` | Owner/Admin read · Admin update status | Support query tickets containing contact PII |
+| `/catalogOverrides/{plantId}` | Public read · Admin write | Live stock, price, and active visibility overrides |
+| `/plants/{plantId}/reviews/{reviewId}` | Public read · Verified author create/edit · Owner/Admin delete | Persisted community product reviews |
+| `/admins/{adminUid}` | Client read-only | Optional console-managed admin UID markers |
+| `/feedback/{feedbackId}` | Public read · Verified author write · Owner/Admin delete | Non-PII community feedback notes |
 
 ### Key Security Rule Guarantees
 
@@ -146,7 +152,7 @@ Planet Bloom uses a **named Firestore database** provisioned in `asia-southeast1
 - **Verified Identity**: All writes require `request.auth != null && request.auth.token.email_verified == true`.
 - **PII Isolation**: Emails, phone numbers, and shipping addresses are never stored in shared or public collections.
 - **Strict Validation Blueprints**: Every write verifies `hasAll` + `hasOnly`, ID regex (`^[a-zA-Z0-9_\-]+$`), string length limits, enums, numeric bounds, and `request.time` server timestamps.
-- **Monotonic Order Progression**: Orders start at `stage == 0`, advance strictly by `+1` per update, and lock permanently once `stage == 4` (*Bloomed!*).
+- **Admin-Only Order Lifecycle**: Orders start at `stage == 0`; only verified admins can advance stages monotonically up to `stage == 4` (*Bloomed!*).
 - **Anti-Update-Gap**: Update rules wrap validation helpers and lock immutable fields (`uid`, `userId`, `orderCode`, `createdAt`) while allowlisting changed keys via `affectedKeys().hasOnly(...)`.
 
 ---
@@ -156,16 +162,16 @@ Planet Bloom uses a **named Firestore database** provisioned in `asia-southeast1
 | Layer | Technology |
 | :--- | :--- |
 | **UI Framework** | React 19, TypeScript |
-| **Build Tool** | Vite 8 |
+| **Build Tool** | Vite 8 + esbuild (`server.js`) |
 | **Styling** | Tailwind CSS v4 (`@tailwindcss/vite`), custom Day/Night CSS variables |
 | **3D Graphics** | Three.js (with 2D SVG fallback) |
 | **Animation** | GSAP (parallax slides & reveals) + CSS keyframes |
 | **Icons** | Lucide React |
 | **Fonts** | Bricolage Grotesque, DM Sans, Silkscreen (Google Fonts) |
-| **Audio** | Native Web Audio API (procedural lo-fi synth & UI SFX) |
-| **Backend & Auth** | Firebase Authentication (Google Sign-In) & Cloud Firestore |
+| **Server API** | Express (`server.ts`) — pricing quotes (HMAC), pincode zones, order verify, Razorpay test hooks, error logs |
+| **Backend & Auth** | Firebase Authentication (Google + Email/Password) & Cloud Firestore (`asia-southeast1`) |
 | **Rules Linting** | ESLint + `@firebase/eslint-plugin-security-rules` |
-| **Hosting** | Cloudflare Workers (`workers.dev`) |
+| **Hosting** | Cloudflare Workers (`workers.dev`) / Node.js host (`npm start`) |
 
 ---
 
@@ -192,8 +198,7 @@ planet-bloom/
 │   ├── utils/
 │   │   ├── cloudSync.ts        # Sanitized Firestore CRUD & guest migration helpers
 │   │   ├── storage.ts          # Safe localStorage wrappers & INR formatting
-│   │   ├── search.ts           # Typo-tolerant fuzzy search helpers
-│   │   └── audio.ts            # Procedural Web Audio lo-fi engine & click SFX
+│   │   └── search.ts           # Typo-tolerant fuzzy search helpers
 │   └── components/
 │       ├── PlantSimulatorHero.tsx # Interactive 3D Three.js simulator (+ 2D fallback)
 │       ├── ParallaxSlides.tsx     # 9 GSAP-animated category slides
@@ -270,21 +275,44 @@ Review `security_spec.md` and `firestore.rules.test.ts` for the **Dirty Dozen** 
 
 ---
 
-## Deployment (Cloudflare Workers)
+## Deployment & Verification Checklist
 
-Planet Bloom is deployed live at **[https://plant-bloom.sohanjana2013.workers.dev](https://plant-bloom.sohanjana2013.workers.dev)**.
+Planet Bloom's static storefront is live at **[https://plant-bloom.sohanjana2013.workers.dev](https://plant-bloom.sohanjana2013.workers.dev)**.
 
-To deploy a static SPA build to Cloudflare Workers Static Assets:
+### Option A — Full-Stack Node.js Host (Free Tier: Render / Railway / Fly.io)
+Serves both the compiled React app (`dist/`) and all Express `/api/*` routes (`server.js`):
+1. Build with `npm run build` (generates `dist/` + `server.js`).
+2. Start with `npm start` (`node server.js`).
+3. Set `QUOTE_SIGNING_SECRET` (random 32+ char string) in environment variables. Optionally set `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` (test sandbox) and `RESEND_API_KEY`.
 
-1. Run `npm run build` to generate the `dist/` folder (including copied `src/assets` handled by `vite.config.ts`).
+### Option B — Cloudflare Workers Static Assets (`workers.dev`)
+1. Run `npm run build` to generate `dist/` (including `dist/_headers` security headers).
 2. Point your `wrangler.toml` / `wrangler.jsonc` `[assets]` directory to `./dist` with SPA fallback routing (`not_found_handling = "single-page-application"`).
-3. Deploy via Wrangler:
+3. Deploy via `npx wrangler deploy`.
+4. **Important:** Static Workers hosting does **not** run Express (`server.js`). Either port `/api/*` (`server.ts` / `server/catalog.ts`) to a Cloudflare Worker handler, or run `server.js` on a Node host and proxy `/api/*` to it.
 
+### Scripts (Smoke Test & Public Backup)
 ```bash
-npx wrangler deploy
+# Lint Firestore security rules
+npx eslint firestore.rules
+
+# Run live API smoke tests (requires dev server or npm start running on :3000)
+node scripts/smoke-test.mjs
+
+# Export public Firestore collections (catalogOverrides, feedback) to backups/
+node scripts/export-backup.mjs
 ```
 
-4. Ensure `plant-bloom.sohanjana2013.workers.dev` is listed in Firebase Authentication → Settings → **Authorized domains** so Google Sign-In popups work smoothly in production.
+### Honest Pre-Launch Checklist
+- [ ] **Enable Email/Password Auth** in Firebase Console (`serious-proxy-f4flp` → Authentication → Sign-in method → Email/Password → Enable). Only Google Sign-In is enabled by default.
+- [ ] **Authorized domains**: Confirm `localhost`, your Node host URL, and `plant-bloom.sohanjana2013.workers.dev` are listed in Firebase Authentication → Settings → Authorized domains.
+- [ ] **Firestore `collectionGroup` indexes**: Open the Admin Console (`orders`, `tickets`, `returns`) once signed in as verified admin and click any index-creation link Firestore prompts for.
+- [ ] **Set `QUOTE_SIGNING_SECRET`** on your production server so HMAC cart quotes survive restarts.
+- [ ] **Live payments & order emails**: Configure Razorpay **test** keys and a free-tier email provider (`RESEND_API_KEY`) when ready; otherwise checkout explicitly runs in **demo-test mode** and sends no real emails.
+- [ ] **Live server overrides**: `server/catalog.ts` validates cart pricing against static base `PLANTS` prices/stock rather than live `/catalogOverrides` (Starter-tier projects lack Admin SDK IAM access).
+- [ ] **Review `firestore.rules` & run emulator tests**: Run `@firebase/rules-unit-testing` locally against `firestore.rules.test.ts` (17 adversarial cases).
+- [ ] **Spot-check responsive viewports**: Test `320px`, `375px`, `414px`, `768px`, and `1440px` in browser DevTools and verify real phone FPS / safe-area insets.
+- [ ] **Backups**: Run `node scripts/export-backup.mjs` periodically for public collections, and use Firebase Console export tools when upgrading or needing full private data backups.
 
 ---
 

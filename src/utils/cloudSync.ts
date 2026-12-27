@@ -24,6 +24,7 @@ import {
   FeedbackEntry,
   GardenPlant,
   Order,
+  PlantReview,
   PotStyle,
   QueryTicket,
   ReturnRequest,
@@ -522,6 +523,25 @@ export async function toggleReminderCloud(
   const path = `users/${uid}/reminders/${id}`;
   try {
     await updateDoc(doc(db, 'users', uid, 'reminders', id), {
+      done: Boolean(done),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateReminderCycleCloud(
+  uid: string,
+  remId: string,
+  dueLabel: string,
+  done: boolean,
+): Promise<void> {
+  const id = sanitizeId(remId, 128);
+  const path = `users/${uid}/reminders/${id}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'reminders', id), {
+      dueLabel: clampStr(dueLabel, 1, 80, 'Next cycle'),
       done: Boolean(done),
       updatedAt: serverTimestamp(),
     });
@@ -1085,4 +1105,73 @@ export async function adminDeleteFeedback(feedbackId: string): Promise<void> {
   }
 }
 
+export async function loadPlantReviews(plantId: string): Promise<PlantReview[]> {
+  const pid = sanitizeId(plantId, 64);
+  const path = `plants/${pid}/reviews`;
+  try {
+    const q = query(
+      collection(db, 'plants', pid, 'reviews'),
+      where('plantId', '==', pid),
+      where('rating', '>=', 1),
+      where('rating', '<=', 5),
+      limit(30),
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          authorId: String(data.authorId || ''),
+          author: String(data.author || 'Plant Parent'),
+          city: String(data.city || 'India'),
+          rating: clampInt(Number(data.rating ?? 5), 1, 5),
+          dateIso: toIsoDate(data.createdAt),
+          comment: String(data.comment || ''),
+          isRemote: true,
+        };
+      })
+      .sort((a, b) => new Date(b.dateIso).getTime() - new Date(a.dateIso).getTime())
+      .map(({ dateIso, ...rest }) => ({
+        ...rest,
+        date: new Date(dateIso).toLocaleDateString('en-IN'),
+      }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
 
+export async function createPlantReviewCloud(
+  uid: string,
+  plantId: string,
+  review: { id: string; author: string; city: string; rating: number; comment: string },
+): Promise<void> {
+  const pid = sanitizeId(plantId, 64);
+  const rid = sanitizeId(review.id, 128);
+  const path = `plants/${pid}/reviews/${rid}`;
+  try {
+    await setDoc(doc(db, 'plants', pid, 'reviews', rid), {
+      plantId: pid,
+      authorId: uid,
+      author: clampStr(review.author, 1, 60, 'Plant Parent'),
+      city: clampStr(review.city, 1, 60, 'India'),
+      rating: clampInt(review.rating, 1, 5),
+      comment: clampStr(review.comment, 1, 500, 'Lovely plant!'),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deletePlantReviewCloud(plantId: string, reviewId: string): Promise<void> {
+  const pid = sanitizeId(plantId, 64);
+  const rid = sanitizeId(reviewId, 128);
+  const path = `plants/${pid}/reviews/${rid}`;
+  try {
+    await deleteDoc(doc(db, 'plants', pid, 'reviews', rid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   EmailAuthProvider,
+  GoogleAuthProvider,
   User,
   createUserWithEmailAndPassword,
   deleteUser,
@@ -16,6 +17,9 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth, googleProvider, testConnection } from '../firebase';
+
+// In-memory cache only for Google Workspace OAuth access token (never persisted to storage)
+let cachedGmailAccessToken: string | null = null;
 
 export function isValidHttpsUrl(raw: string): boolean {
   const trimmed = raw.trim();
@@ -70,7 +74,11 @@ interface FirebaseContextValue {
   authError: string | null;
   isEmailPasswordUser: boolean;
   isGoogleUser: boolean;
+  gmailAccessToken: string | null;
   signInWithGoogle: () => Promise<User | null>;
+  connectGmailWithGoogle: () => Promise<{ user: User; accessToken: string } | null>;
+  clearGmailToken: () => void;
+  authFetch: (input: string, init?: RequestInit) => Promise<Response>;
   signUpWithEmail: (name: string, email: string, password: string) => Promise<{ user: User | null; error?: string }>;
   signInWithEmail: (email: string, password: string) => Promise<{ user: User | null; error?: string }>;
   sendPasswordReset: (email: string) => Promise<{ ok: boolean; error?: string }>;
@@ -91,11 +99,16 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [gmailAccessToken, setGmailAccessToken] = useState<string | null>(() => cachedGmailAccessToken);
 
   useEffect(() => {
     void testConnection();
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
+      if (!user) {
+        cachedGmailAccessToken = null;
+        setGmailAccessToken(null);
+      }
       setAuthReady(true);
     });
     return unsub;
@@ -105,11 +118,21 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const isEmailPasswordUser = providerIds.includes('password');
   const isGoogleUser = providerIds.includes('google.com');
 
+  const clearGmailToken = useCallback(() => {
+    cachedGmailAccessToken = null;
+    setGmailAccessToken(null);
+  }, []);
+
   const signInWithGoogle = useCallback(async (): Promise<User | null> => {
     setAuthBusy(true);
     setAuthError(null);
     try {
       const result = await signInWithPopup(auth, googleProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        cachedGmailAccessToken = credential.accessToken;
+        setGmailAccessToken(credential.accessToken);
+      }
       return result.user;
     } catch (err) {
       const friendly = mapFirebaseAuthError(err, 'Google sign-in failed. Please allow popups and try again.');
@@ -118,6 +141,47 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } finally {
       setAuthBusy(false);
     }
+  }, []);
+
+  const connectGmailWithGoogle = useCallback(async (): Promise<{ user: User; accessToken: string } | null> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (!credential?.accessToken) {
+        setAuthError('Could not retrieve Gmail access permission from Google. Please try again.');
+        return null;
+      }
+      cachedGmailAccessToken = credential.accessToken;
+      setGmailAccessToken(credential.accessToken);
+      setFirebaseUser(result.user);
+      return { user: result.user, accessToken: credential.accessToken };
+    } catch (err) {
+      const friendly = mapFirebaseAuthError(
+        err,
+        'Google sign-in was cancelled or blocked. Please allow popups and try again.',
+      );
+      if (friendly) setAuthError(friendly);
+      return null;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const authFetch = useCallback(async (input: string, init: RequestInit = {}): Promise<Response> => {
+    await auth.authStateReady();
+    const current = auth.currentUser;
+    if (!current) {
+      throw new Error('Please sign in first to access saved cloud records.');
+    }
+    const idToken = await current.getIdToken();
+    const headers = new Headers(init.headers);
+    headers.set('Authorization', `Bearer ${idToken}`);
+    if (typeof init.body === 'string' && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    return fetch(input, { ...init, headers });
   }, []);
 
   const signUpWithEmail = useCallback(
@@ -199,7 +263,6 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     try {
       await auth.currentUser.reload();
       await auth.currentUser.getIdToken(true);
-      // Force React state refresh even though User object reference may match
       setFirebaseUser(auth.currentUser ? Object.assign(Object.create(Object.getPrototypeOf(auth.currentUser)), auth.currentUser) : null);
       return auth.currentUser;
     } catch {
@@ -284,6 +347,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setAuthBusy(true);
     try {
       await deleteUser(user);
+      cachedGmailAccessToken = null;
+      setGmailAccessToken(null);
       setFirebaseUser(null);
       return { ok: true };
     } catch (err) {
@@ -298,6 +363,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setAuthError(null);
     try {
       await signOut(auth);
+      cachedGmailAccessToken = null;
+      setGmailAccessToken(null);
     } catch {
       setAuthError('Could not sign out right now.');
     } finally {
@@ -316,7 +383,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         authError,
         isEmailPasswordUser,
         isGoogleUser,
+        gmailAccessToken,
         signInWithGoogle,
+        connectGmailWithGoogle,
+        clearGmailToken,
+        authFetch,
         signUpWithEmail,
         signInWithEmail,
         sendPasswordReset,

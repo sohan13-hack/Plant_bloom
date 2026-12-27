@@ -577,6 +577,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["plantId", "stock", "price", "active", "updatedAt"]
+    },
+    "PlantReviewDoc": {
+      "title": "PlantReviewDoc",
+      "description": "Publicly readable persisted product review under /plants/{plantId}/reviews/{reviewId}.",
+      "type": "object",
+      "properties": {
+        "plantId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "author": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "rating": { "type": "integer", "description": "1 to 5 stars." },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["plantId", "authorId", "author", "city", "rating", "comment", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -635,6 +651,10 @@
     "/feedback/{feedbackId}": {
       "schema": { "$ref": "#/entities/FeedbackDoc" },
       "description": "Publicly readable non-PII community feedback board; authenticated verified authors create/edit/delete their own notes."
+    },
+    "/plants/{plantId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/PlantReviewDoc" },
+      "description": "Publicly readable product reviews; verified users create/edit their own and owners or admins can delete."
     }
   }
 }

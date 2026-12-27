@@ -1,4 +1,9 @@
 import React, { useMemo, useState } from 'react';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Heart, Plus, ShoppingBag, Star } from 'lucide-react';
 import { Plant, PlantCategory } from '../types';
 import { formatINR } from '../utils/storage';
@@ -61,115 +66,126 @@ const ProductTiltCard: React.FC<TiltCardProps> = ({
     <article
       onMouseMove={handleMove}
       onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
-      className="group relative rounded-2xl bg-[var(--pb-surface-solid)] border border-[var(--pb-border)] overflow-hidden flex flex-col transition-shadow duration-300 hover:shadow-[0_20px_42px_-16px_rgba(17,45,33,0.22)] dark:hover:shadow-[0_20px_42px_-16px_rgba(0,0,0,0.65)]"
+      className="group relative flex flex-col"
       style={{
-        transform: `perspective(900px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+        transform: tilt.rx === 0 && tilt.ry === 0 ? undefined : `perspective(900px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
         transition: tilt.rx === 0 && tilt.ry === 0 ? 'transform 0.4s cubic-bezier(0.16,1,0.3,1)' : 'transform 0.08s linear',
-        willChange: 'transform',
+        willChange: tilt.rx === 0 && tilt.ry === 0 ? 'auto' : 'transform',
       }}
     >
-      {/* Image Area */}
-      <div className="relative aspect-[4/3] w-full overflow-hidden">
-        <button
-          type="button"
-          onClick={() => onInspect(plant)}
-          className="w-full h-full block cursor-pointer"
-          aria-label={`View ${plant.name}`}
-        >
-          <PlantMedia
-            plant={plant}
-            isNight={isNight}
-            preferPhoto={Boolean(plant.imageUrl)}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-          />
-        </button>
+      <Card
+        elevation="low"
+        padding={0}
+        className="overflow-hidden flex flex-col flex-1 transition-shadow duration-300 group-hover:shadow-lg"
+      >
+        {/* Image Area */}
+        <div className="relative aspect-[4/3] w-full overflow-hidden">
+          <button
+            type="button"
+            onClick={() => onInspect(plant)}
+            className="w-full h-full block cursor-pointer"
+            aria-label={`View ${plant.name}`}
+          >
+            <PlantMedia
+              plant={plant}
+              isNight={isNight}
+              preferPhoto={Boolean(plant.imageUrl)}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            />
+          </button>
 
-        {/* Wishlist blooming heart */}
-        <button
-          type="button"
-          onClick={handleWishlist}
-          aria-label={wishlisted ? `Remove ${plant.name} from wishlist` : `Save ${plant.name} to wishlist`}
-          className={`absolute top-3 right-3 w-9 h-9 rounded-full flex items-center justify-center bg-[var(--pb-surface-solid)]/92 border border-[var(--pb-border)] shadow-sm cursor-pointer transition-transform ${
-            blooming ? 'animate-bloom-pop' : 'hover:scale-105'
-          }`}
-        >
-          <Heart
-            className={`w-4 h-4 transition-colors ${
-              wishlisted ? 'fill-sunset text-sunset' : 'text-[var(--pb-ink)]'
+          {/* Wishlist blooming heart */}
+          <button
+            type="button"
+            onClick={handleWishlist}
+            aria-label={wishlisted ? `Remove ${plant.name} from wishlist` : `Save ${plant.name} to wishlist`}
+            className={`absolute top-3 right-3 w-9 h-9 rounded-full flex items-center justify-center bg-[var(--pb-surface-solid)]/92 border border-[var(--pb-border)] shadow-sm cursor-pointer transition-transform ${
+              blooming ? 'animate-bloom-pop' : 'hover:scale-105'
             }`}
-          />
-          {blooming &&
-            [0, 60, 120, 180, 240, 300].map((deg) => {
-              const rad = (deg * Math.PI) / 180;
-              return (
-                <span
-                  key={deg}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute w-2 h-2 rounded-full bg-sunset"
-                  style={
-                    {
-                      '--tx': `${Math.cos(rad) * 20}px`,
-                      '--ty': `${Math.sin(rad) * 20}px`,
-                      animation: 'pb-petal-burst 0.52s ease-out forwards',
-                    } as React.CSSProperties
-                  }
-                />
-              );
-            })}
-        </button>
-      </div>
-
-      {/* Card Content */}
-      <div className="p-4 flex flex-col flex-1 gap-2">
-        {/* Unboxed quiet metadata line */}
-        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--pb-ink-muted)]">
-          <span className="truncate">{plant.category}</span>
-          <span className="flex items-center gap-1 font-semibold text-[var(--pb-ink)] tabular-nums shrink-0">
-            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-            {plant.rating.toFixed(1)}
-          </span>
+          >
+            <Heart
+              className={`w-4 h-4 transition-colors ${
+                wishlisted ? 'fill-sunset text-sunset' : 'text-[var(--pb-ink)]'
+              }`}
+            />
+            {blooming &&
+              [0, 60, 120, 180, 240, 300].map((deg) => {
+                const rad = (deg * Math.PI) / 180;
+                return (
+                  <span
+                    key={deg}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute w-2 h-2 rounded-full bg-sunset"
+                    style={
+                      {
+                        '--tx': `${Math.cos(rad) * 20}px`,
+                        '--ty': `${Math.sin(rad) * 20}px`,
+                        animation: 'pb-petal-burst 0.52s ease-out forwards',
+                      } as React.CSSProperties
+                    }
+                  />
+                );
+              })}
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onInspect(plant)}
-          className="text-left cursor-pointer group/title"
-        >
-          <h3 className="pb-font-display text-[17px] font-bold leading-snug text-[var(--pb-ink)] group-hover/title:underline">
-            {plant.name}
-          </h3>
-          <p className="text-xs italic text-[var(--pb-ink-muted)] truncate">{plant.scientificName}</p>
-        </button>
-
-        <p className="text-xs text-[var(--pb-ink-muted)]">
-          {plant.sunlight} sun · Water every {plant.waterEveryDays}d · {plant.petSafe ? 'Pet safe' : 'Elevated shelf'}
-        </p>
-
-        <div className="mt-auto pt-3 border-t border-[var(--pb-border)] flex items-end justify-between gap-2">
-          <div>
-            <div className="flex items-baseline gap-2 tabular-nums">
-              <span className="text-lg font-extrabold text-[var(--pb-ink)]">
-                {formatINR(plant.price)}
-              </span>
-              <span className="text-xs line-through text-[var(--pb-ink-muted)]">
-                {formatINR(plant.originalPrice)}
-              </span>
-            </div>
-            <p className="text-[11px] font-semibold text-forest-700 dark:text-lime-neon tabular-nums">
-              {plant.discountPct}% off · {lowStock ? `Only ${plant.stock} left` : 'In stock'}
-            </p>
+        {/* Card Content */}
+        <div className="p-4 flex flex-col flex-1 gap-2">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--pb-ink-muted)]">
+            <span className="truncate">{plant.category}</span>
+            <span className="flex items-center gap-1 font-semibold text-[var(--pb-ink)] tabular-nums shrink-0">
+              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+              {plant.rating.toFixed(1)}
+            </span>
           </div>
 
           <button
             type="button"
-            onClick={(e) => onAddToCart(plant, e)}
-            className="px-3.5 py-2 rounded-xl bg-lime-neon text-forest-950 text-xs font-bold flex items-center gap-1.5 hover:brightness-95 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+            onClick={() => onInspect(plant)}
+            className="text-left cursor-pointer group/title"
           >
-            <Plus className="w-3.5 h-3.5" />
-            Add
+            <h3 className="pb-font-display text-[17px] font-bold leading-snug text-[var(--pb-ink)] group-hover/title:underline">
+              {plant.name}
+            </h3>
+            <p className="text-xs italic text-[var(--pb-ink-muted)] truncate">{plant.scientificName}</p>
           </button>
+
+          <p className="text-xs text-[var(--pb-ink-muted)]">
+            {plant.sunlight} sun · Water every {plant.waterEveryDays}d · {plant.petSafe ? 'Pet safe' : 'Elevated shelf'}
+          </p>
+
+          <div className="mt-auto pt-3 border-t border-[var(--pb-border)] flex items-end justify-between gap-2">
+            <div className="space-y-1">
+              <div className="flex items-baseline gap-2 tabular-nums">
+                <span className="text-lg font-extrabold text-[var(--pb-ink)]">
+                  {formatINR(plant.price)}
+                </span>
+                <span className="text-xs line-through text-[var(--pb-ink-muted)]">
+                  {formatINR(plant.originalPrice)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[11px] font-semibold text-[var(--color-text-success)] tabular-nums">
+                  {plant.discountPct}% off
+                </span>
+                {lowStock ? (
+                  <Badge variant="warning" label={`Only ${plant.stock} left`} />
+                ) : (
+                  <span className="text-[11px] text-[var(--pb-ink-muted)]">· In stock</span>
+                )}
+              </div>
+            </div>
+
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Plus className="w-3.5 h-3.5" aria-hidden="true" />}
+              label="Add"
+              onClick={(e) => onAddToCart(plant, e)}
+            />
+          </div>
         </div>
-      </div>
+      </Card>
     </article>
   );
 };
@@ -233,7 +249,7 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
       <div className="mx-auto max-w-[1380px] space-y-8">
         {/* Heading */}
         <div className="text-center max-w-2xl mx-auto space-y-2.5">
-          <p className="pb-font-pixel text-[10px] tracking-widest text-forest-700 dark:text-lime-neon">
+          <p className="pb-font-pixel text-[10px] tracking-widest text-[var(--pb-ink-muted)]">
             PLANET BLOOM NURSERY
           </p>
           <h2 className="pb-font-display text-[clamp(2rem,4vw,3.25rem)] font-extrabold leading-tight text-[var(--pb-ink)] [text-wrap:balance]">
@@ -258,25 +274,18 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
         />
 
         {/* Category Filter Tabs + Sort */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--pb-border)] pb-4">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-no-scrollbar">
-            {CATEGORIES.map((cat) => {
-              const active = activeCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => onCategoryChange(cat)}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
-                    active
-                      ? 'bg-forest-900 text-lime-neon border-forest-900 dark:bg-lime-neon dark:text-forest-950 dark:border-lime-neon'
-                      : 'bg-transparent text-[var(--pb-ink)] border-[var(--pb-border)] hover:border-forest-700 dark:hover:border-lime-neon/60'
-                  }`}
-                >
-                  {cat}
-                </button>
-              );
-            })}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--pb-border)] pb-3">
+          <div className="min-w-0 flex-1 overflow-x-auto pb-no-scrollbar">
+            <TabList
+              value={activeCategory}
+              onChange={(val) => onCategoryChange(val as 'All' | PlantCategory)}
+              size="sm"
+              overflow="auto"
+            >
+              {CATEGORIES.map((cat) => (
+                <Tab key={cat} value={cat} label={cat} />
+              ))}
+            </TabList>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
@@ -287,7 +296,7 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
               value={sortMode}
               onChange={(e) => setSortMode(e.target.value as SortMode)}
               aria-label="Sort plants"
-              className="rounded-lg border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] px-3 py-2 text-xs font-medium cursor-pointer"
+              className="min-h-[38px] rounded-[var(--radius-element)] border border-[var(--color-border-control)] bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] px-3 py-1.5 text-xs font-medium cursor-pointer"
             >
               <option value="featured">Sort: Featured</option>
               <option value="price-asc">Price: Low to High</option>
@@ -300,32 +309,31 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
 
         {/* Product Grid */}
         {filtered.length === 0 ? (
-          <div className="rounded-3xl bg-[var(--pb-surface-solid)] border border-[var(--pb-border)] p-12 text-center space-y-3">
-            <ShoppingBag className="w-8 h-8 mx-auto text-[var(--pb-ink-muted)]" />
-            <h3 className="pb-font-display text-xl font-bold text-[var(--pb-ink)]">
-              No plants match those filters
-            </h3>
-            <p className="text-sm text-[var(--pb-ink-muted)]">
-              Try raising your max price or switching sunlight back to Any.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                onQueryChange('');
-                onCategoryChange('All');
-                onFiltersChange({
-                  maxPrice: 2500,
-                  sunlight: 'All',
-                  watering: 'All',
-                  petSafeOnly: false,
-                  room: 'All',
-                });
-              }}
-              className="px-5 py-2.5 rounded-xl bg-lime-neon text-forest-950 font-bold text-xs cursor-pointer"
-            >
-              Show All 37 Plants
-            </button>
-          </div>
+          <Card padding={6}>
+            <EmptyState
+              icon={<ShoppingBag className="w-8 h-8" />}
+              title="No plants match those filters"
+              description="Try raising your max price or switching sunlight back to Any."
+              actions={
+                <Button
+                  variant="primary"
+                  size="md"
+                  label="Show All 37 Plants"
+                  onClick={() => {
+                    onQueryChange('');
+                    onCategoryChange('All');
+                    onFiltersChange({
+                      maxPrice: 2500,
+                      sunlight: 'All',
+                      watering: 'All',
+                      petSafeOnly: false,
+                      room: 'All',
+                    });
+                  }}
+                />
+              }
+            />
+          </Card>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 items-stretch">
             {filtered.map((plant) => (

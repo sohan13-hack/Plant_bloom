@@ -169,4 +169,70 @@ export const DIRTY_DOZEN_CASES = [
     path: '/users/userA/tickets',
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 13,
+    name: 'Customer attempting to update own order stage (admin-only)',
+    actor: { uid: 'userA', email_verified: true, email: 'customer@example.com' },
+    op: 'update',
+    path: '/users/userA/orders/ord-1',
+    payload: { stage: 1, updatedAt: 'REQUEST_TIME' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 14,
+    name: 'Non-admin writing catalogOverrides price/stock',
+    actor: { uid: 'userA', email_verified: true, email: 'customer@example.com' },
+    op: 'create',
+    path: '/catalogOverrides/monstera-deliciosa',
+    payload: {
+      plantId: 'monstera-deliciosa',
+      stock: 50,
+      price: 1,
+      active: true,
+      updatedAt: 'REQUEST_TIME',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 15,
+    name: 'Owner self-approving return request status',
+    actor: { uid: 'userA', email_verified: true, email: 'customer@example.com' },
+    op: 'update',
+    path: '/users/userA/returns/ret-1',
+    payload: { status: 'Refunded', updatedAt: 'REQUEST_TIME' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 16,
+    name: 'Unverified user creating persisted product review',
+    actor: { uid: 'userA', email_verified: false },
+    op: 'create',
+    path: '/plants/monstera-deliciosa/reviews/rev-1',
+    payload: {
+      plantId: 'monstera-deliciosa',
+      authorId: 'userA',
+      author: 'Maya',
+      city: 'Kolkata',
+      rating: 5,
+      comment: 'Unverified attempt',
+      createdAt: 'REQUEST_TIME',
+      updatedAt: 'REQUEST_TIME',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 17,
+    name: 'Non-owner deleting another user product review',
+    actor: { uid: 'userB', email_verified: true, email: 'other@example.com' },
+    op: 'delete',
+    path: '/plants/monstera-deliciosa/reviews/rev-owned-by-userA',
+    expected: 'PERMISSION_DENIED',
+  },
 ] as const;
+
+/*
+ * Note: Automated execution against the live Firebase Rules Emulator requires
+ * installing `@firebase/rules-unit-testing` and Java/firebase-tools locally,
+ * which are not pre-installed in this container environment.
+ */
+
