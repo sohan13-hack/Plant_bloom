@@ -1,0 +1,298 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-pixel: "Silkscreen", ui-monospace, monospace;
+
+  --color-forest-950: #0a1913;
+  --color-forest-900: #112d21;
+  --color-forest-800: #193e2e;
+  --color-forest-700: #245741;
+  --color-lime-neon: #c6ff3d;
+  --color-lime-soft: #d9ff7a;
+  --color-lavender: #c8b6ff;
+  --color-lavender-deep: #7b5fd6;
+  --color-sunset: #ff7fa8;
+  --color-sunset-deep: #d94677;
+  --color-cream: #f7f3ea;
+  --color-cream-soft: #fcfaf5;
+  --color-cream-dim: #ebe3d3;
+}
+
+:root {
+  --pb-bg: #f7f3ea;
+  --pb-surface: rgba(252, 250, 245, 0.88);
+  --pb-surface-solid: #fcfaf5;
+  --pb-surface-muted: #ebe3d3;
+  --pb-ink: #112d21;
+  --pb-ink-muted: #3c594b;
+  --pb-border: rgba(17, 45, 33, 0.14);
+  --pb-glow-lime: rgba(198, 255, 61, 0.45);
+  --pb-glow-pink: rgba(255, 127, 168, 0.42);
+  --pb-glow-lav: rgba(200, 182, 255, 0.5);
+  --pb-taskbar-bg: linear-gradient(180deg, #f3ede0 0%, #ddd3be 100%);
+  --pb-taskbar-border-top: #ffffff;
+  --pb-taskbar-border-bottom: #8f8470;
+}
+
+.dark {
+  --pb-bg: #0a1913;
+  --pb-surface: rgba(18, 40, 31, 0.9);
+  --pb-surface-solid: #12281f;
+  --pb-surface-muted: #1b382c;
+  --pb-ink: #f4efe6;
+  --pb-ink-muted: #a9c4b5;
+  --pb-border: rgba(200, 182, 255, 0.18);
+  --pb-glow-lime: rgba(198, 255, 61, 0.32);
+  --pb-glow-pink: rgba(255, 127, 168, 0.32);
+  --pb-glow-lav: rgba(200, 182, 255, 0.32);
+  --pb-taskbar-bg: linear-gradient(180deg, #1b362b 0%, #0e2018 100%);
+  --pb-taskbar-border-top: rgba(198, 255, 61, 0.4);
+  --pb-taskbar-border-bottom: #050d0a;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--pb-bg);
+  color: var(--pb-ink);
+  font-family: var(--font-sans);
+}
+
+body {
+  background-color: var(--pb-bg);
+  color: var(--pb-ink);
+  overflow-x: hidden;
+  padding-bottom: 68px;
+}
+
+/* Subtle film grain texture overlay */
+.pb-grain {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  opacity: 0.045;
+  background-image: radial-gradient(rgba(17, 45, 33, 0.7) 0.6px, transparent 0.6px);
+  background-size: 4px 4px;
+}
+.dark .pb-grain {
+  opacity: 0.06;
+  background-image: radial-gradient(rgba(244, 239, 230, 0.55) 0.6px, transparent 0.6px);
+}
+
+/* Glassmorphism surfaces */
+.pb-glass {
+  background: var(--pb-surface);
+  border: 1px solid var(--pb-border);
+  box-shadow: 0 12px 36px -14px rgba(17, 45, 33, 0.16);
+  backdrop-filter: blur(12px);
+}
+.dark .pb-glass {
+  box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.55);
+}
+
+/* Retro 90s bevelled buttons and taskbar */
+.pb-taskbar {
+  background: var(--pb-taskbar-bg);
+  border-top: 2px solid var(--pb-taskbar-border-top);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 -8px 28px rgba(10, 25, 19, 0.22);
+}
+
+.pb-bevel {
+  border-top: 2px solid rgba(255, 255, 255, 0.78);
+  border-left: 2px solid rgba(255, 255, 255, 0.62);
+  border-right: 2px solid rgba(17, 45, 33, 0.35);
+  border-bottom: 2px solid rgba(17, 45, 33, 0.42);
+}
+.dark .pb-bevel {
+  border-top: 2px solid rgba(198, 255, 61, 0.38);
+  border-left: 2px solid rgba(200, 182, 255, 0.28);
+  border-right: 2px solid rgba(0, 0, 0, 0.65);
+  border-bottom: 2px solid rgba(0, 0, 0, 0.75);
+}
+.pb-bevel:active {
+  border-top: 2px solid rgba(17, 45, 33, 0.42);
+  border-left: 2px solid rgba(17, 45, 33, 0.35);
+  border-right: 2px solid rgba(255, 255, 255, 0.62);
+  border-bottom: 2px solid rgba(255, 255, 255, 0.72);
+  transform: translateY(1px);
+}
+
+.pb-holo-border {
+  background: linear-gradient(
+    115deg,
+    #c6ff3d 0%,
+    #c8b6ff 35%,
+    #ff7fa8 70%,
+    #c6ff3d 100%
+  );
+  background-size: 240% 240%;
+  animation: pb-holo-shift 6s ease infinite;
+}
+
+.pb-font-display {
+  font-family: var(--font-display);
+}
+.pb-font-pixel {
+  font-family: var(--font-pixel);
+}
+
+/* Keyframes */
+@keyframes pb-holo-shift {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes pb-float-leaf {
+  0% {
+    transform: translateY(-10vh) translateX(0px) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateY(45vh) translateX(34px) rotate(160deg);
+    opacity: 0.58;
+  }
+  88% {
+    opacity: 0.52;
+  }
+  100% {
+    transform: translateY(105vh) translateX(-18px) rotate(320deg);
+    opacity: 0;
+  }
+}
+
+@keyframes pb-firefly {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(0.75);
+    opacity: 0.18;
+  }
+  35% {
+    transform: translate(18px, -24px) scale(1.25);
+    opacity: 0.95;
+  }
+  70% {
+    transform: translate(-22px, -12px) scale(0.95);
+    opacity: 0.55;
+  }
+}
+
+@keyframes pb-bloom-pop {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.38) rotate(-8deg);
+  }
+  68% {
+    transform: scale(0.92) rotate(5deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes pb-petal-burst {
+  0% {
+    transform: translate(0, 0) scale(0.4) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--tx), var(--ty)) scale(1.1) rotate(140deg);
+    opacity: 0;
+  }
+}
+
+@keyframes pb-pot-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  35% {
+    transform: translateY(-7px) scale(1.12, 0.9);
+  }
+  68% {
+    transform: translateY(2px) scale(0.94, 1.08);
+  }
+}
+
+@keyframes pb-pollen-drift {
+  0% {
+    transform: translate(0, 0) scale(0.8);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(var(--px, 24px), var(--py, -38px)) scale(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes pb-doctor-bob {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-1deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(1.5deg);
+  }
+}
+
+@keyframes pb-sprout-grow {
+  0% {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+  60% {
+    transform: scaleY(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.animate-bloom-pop {
+  animation: pb-bloom-pop 0.48s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.animate-pot-bounce {
+  animation: pb-pot-bounce 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.animate-doctor-bob {
+  animation: pb-doctor-bob 3.2s ease-in-out infinite;
+}
+
+/* Scrollbar polish */
+.pb-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.pb-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

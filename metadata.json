@@ -1,0 +1,6 @@
+{
+  "name": "Planet Bloom",
+  "description": "Explore native plants on an interactive 3D Earth, shop 28 indoor and outdoor plants in INR, track watering reminders, diagnose plant issues, and vibe with a retro 90s taskbar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
