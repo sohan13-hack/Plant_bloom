@@ -19,7 +19,7 @@ export interface PincodeLookupResult {
   message: string;
 }
 
-const PIN_ZONES: Record<string, { zone: string; stateName: string; etaDays: string; cod: boolean; advisory: string | null }> = {
+const PIN_ZONES: Record<string, { zone: string; stateName: string; etaDays: string; cod: boolean; seasonalAdvisory: string | null }> = {
   '1': {
     zone: 'North India (Delhi NCR, PB, HR, HP, J&K)',
     stateName: 'Delhi NCR / North India',

@@ -4,17 +4,36 @@ import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { FileText, HelpCircle, Scale, Shield, Sprout, Truck } from 'lucide-react';
+import {
+  Check,
+  Cookie,
+  Copy,
+  FileText,
+  HelpCircle,
+  Scale,
+  Shield,
+  Sprout,
+  Trash2,
+  Truck,
+} from 'lucide-react';
 import { submitGrievanceApi } from '../utils/api';
-import { SITE_CONFIG } from '../utils/siteEnhancements';
+import { copyTextWithFallback, SITE_CONFIG } from '../utils/siteEnhancements';
 import { useFirebase } from './FirebaseProvider';
 
-export type PolicyTab = 'faq' | 'shipping' | 'refund' | 'privacy' | 'terms' | 'grievance';
+export type PolicyTab =
+  | 'faq'
+  | 'shipping'
+  | 'refund'
+  | 'privacy'
+  | 'cookie'
+  | 'terms'
+  | 'grievance';
 
 interface PolicyHubModalProps {
   open: boolean;
   initialTab?: PolicyTab;
   onClose: () => void;
+  onJumpToProfileSecurity?: () => void;
 }
 
 const TABS: { id: PolicyTab; label: string }[] = [
@@ -22,14 +41,16 @@ const TABS: { id: PolicyTab; label: string }[] = [
   { id: 'shipping', label: 'Shipping' },
   { id: 'refund', label: 'Refunds & Cancel' },
   { id: 'privacy', label: 'Privacy (DPDP)' },
+  { id: 'cookie', label: 'Cookies' },
   { id: 'terms', label: 'Terms' },
-  { id: 'grievance', label: 'Complaints & Grievance' },
+  { id: 'grievance', label: 'Grievance & Data Removal' },
 ];
 
 export const PolicyHubModal: React.FC<PolicyHubModalProps> = ({
   open,
   initialTab = 'faq',
   onClose,
+  onJumpToProfileSecurity,
 }) => {
   const { firebaseUser } = useFirebase();
   const [tab, setTab] = useState<PolicyTab>(initialTab);
@@ -39,8 +60,10 @@ export const PolicyHubModal: React.FC<PolicyHubModalProps> = ({
   const [orderCode, setOrderCode] = useState('');
   const [category, setCategory] = useState('Damaged / Sick Plant');
   const [message, setMessage] = useState('');
+  const [grievanceConsent, setGrievanceConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [copiedContact, setCopiedContact] = useState(false);
   const [ticketResult, setTicketResult] = useState<{ ticketNumber: string; slaNote: string } | null>(null);
 
   React.useEffect(() => {
@@ -50,6 +73,10 @@ export const PolicyHubModal: React.FC<PolicyHubModalProps> = ({
   const handleSubmitGrievance = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
+    if (!grievanceConsent) {
+      setErr('Please confirm consent for Planet Bloom to process this complaint/removal request under DPDP 2023.');
+      return;
+    }
     setBusy(true);
     const idToken = firebaseUser ? await firebaseUser.getIdToken().catch(() => null) : null;
     const res = await submitGrievanceApi(
@@ -63,7 +90,10 @@ export const PolicyHubModal: React.FC<PolicyHubModalProps> = ({
     }
     setTicketResult({ ticketNumber: res.ticketNumber, slaNote: res.slaNote });
     setMessage('');
+    setGrievanceConsent(false);
   };
+
+  const contactLine = SITE_CONFIG.email || 'Grievance form below';
 
   return (
     <Dialog
@@ -71,13 +101,13 @@ export const PolicyHubModal: React.FC<PolicyHubModalProps> = ({
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      width="min(720px, calc(100vw - 20px))"
+      width="min(760px, calc(100vw - 16px))"
       padding={0}
       aria-label="Help, Policies and Grievance Redressal"
     >
       <DialogHeader
         title="Help, Policies & Grievance Desk"
-        subtitle="Planet Bloom Nursery · Raghurampur, West Bengal"
+        subtitle={`Last updated: ${SITE_CONFIG.lastUpdated} · Planet Bloom, West Bengal`}
         startContent={<Scale className="w-5 h-5 shrink-0 text-[var(--color-text-accent)]" aria-hidden="true" />}
         onOpenChange={(next) => {
           if (!next) onClose();
@@ -85,13 +115,26 @@ export const PolicyHubModal: React.FC<PolicyHubModalProps> = ({
         hasDivider
       />
 
-      <div className="p-4 sm:p-6 max-h-[75dvh] overflow-y-auto space-y-5 text-[var(--pb-ink)]">
+      <div className="p-4 sm:p-6 max-h-[75dvh] overflow-y-auto space-y-4 text-[var(--pb-ink)]">
+        {/* Clear Draft Disclosure */}
+        <Banner
+          status="warning"
+          title="Policy Draft — Owner & CA/Lawyer Review Required"
+          description="Verify your registered business name, GSTIN status, exact return window, and customer email/phone before high-volume commercial operations."
+        />
+
         {/* Scrollable tab strip */}
-        <div className="flex gap-1.5 overflow-x-auto pb-no-scrollbar pb-1 border-b border-[var(--pb-border)]">
+        <div
+          role="tablist"
+          aria-label="Policy sections"
+          className="flex gap-1.5 overflow-x-auto pb-no-scrollbar pb-1.5 border-b border-[var(--pb-border)]"
+        >
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
+              role="tab"
+              aria-selected={tab === t.id}
               onClick={() => setTab(t.id)}
               className={`min-h-[40px] px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 tab === t.id
@@ -138,105 +181,206 @@ export const PolicyHubModal: React.FC<PolicyHubModalProps> = ({
 
         {tab === 'shipping' && (
           <div className="space-y-3 text-xs leading-relaxed text-[var(--pb-ink-muted)]">
-            <div className="flex items-center gap-2 font-bold text-sm text-[var(--pb-ink)]">
-              <Truck className="w-4 h-4 text-[var(--color-text-green)]" />
-              Shipping & Live-Plant Packaging Policy
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 font-bold text-sm text-[var(--pb-ink)]">
+                <Truck className="w-4 h-4 text-[var(--color-text-green)]" />
+                Shipping &amp; Live-Plant Packaging Policy (Draft)
+              </div>
+              <span className="text-[11px] font-semibold">Last updated: {SITE_CONFIG.lastUpdated}</span>
             </div>
             <p>
-              <strong className="text-[var(--pb-ink)]">Dispatch Origin:</strong> Raghurampur Nursery, Paschim Medinipur, West Bengal (721xxx). Orders placed before 2:00 PM IST dispatch within 24–48 business hours.
+              <strong className="text-[var(--pb-ink)]">Dispatch Origin:</strong> {SITE_CONFIG.address}.
             </p>
             <p>
-              <strong className="text-[var(--pb-ink)]">Delivery Zones & Fee:</strong> Free moss-wrapped delivery on orders of ₹999 or above (₹79 below ₹999). Local 721xxx delivers in 1–2 days; Kolkata Metro 2–3 days; rest of India 3–6 days.
+              <strong className="text-[var(--pb-ink)]">Delivery Zones &amp; Fee:</strong> Free moss-wrapped delivery on orders of ₹999 or above (₹79 below ₹999). Estimated transit times shown per pincode checker before checkout.
             </p>
             <p>
-              <strong className="text-[var(--pb-ink)]">Weather & Quarantine Restrictions:</strong> During heatwaves (&gt;42°C) or cold snaps (&lt;5°C), insulated liners are added and evening dispatches are prioritized. Live soil plants cannot be shipped to restricted island quarantine zones (e.g., 744xxx).
+              <strong className="text-[var(--pb-ink)]">Weather &amp; Quarantine Restrictions:</strong> Live soil plants cannot be dispatched to restricted quarantine zones (e.g., Andaman &amp; Nicobar 744xxx). Dispatches may be held temporarily during extreme heatwaves or floods for plant survival.
             </p>
             <p>
-              <strong className="text-[var(--pb-ink)]">Country of Origin & Nursery Notice:</strong> Grown and packed in India. Please confirm state-specific nursery transit or interstate agricultural documentation requirements with a chartered accountant / counsel before scaling high-volume interstate nursery shipments.
+              <strong className="text-[var(--pb-ink)]">Country of Origin:</strong> Grown and packed in India.
             </p>
           </div>
         )}
 
         {tab === 'refund' && (
           <div className="space-y-3 text-xs leading-relaxed text-[var(--pb-ink-muted)]">
-            <div className="flex items-center gap-2 font-bold text-sm text-[var(--pb-ink)]">
-              <Sprout className="w-4 h-4 text-[var(--color-text-green)]" />
-              48-Hour Live Arrival Guarantee, Cancellation & Refunds
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 font-bold text-sm text-[var(--pb-ink)]">
+                <Sprout className="w-4 h-4 text-[var(--color-text-green)]" />
+                Cancellation, Replacement &amp; Refund Policy (Draft)
+              </div>
+              <span className="text-[11px] font-semibold">Last updated: {SITE_CONFIG.lastUpdated}</span>
             </div>
             <p>
-              <strong className="text-[var(--pb-ink)]">Order Cancellation:</strong> Orders in stage <em>Seed Planted</em> or <em>Sprouting</em> (before coco-moss dispatch) can be cancelled directly from your Order Tracker with instant inventory release and full refund.
+              <strong className="text-[var(--pb-ink)]">Pre-Dispatch Cancellation:</strong> Orders in stage <em>Seed Planted</em> or <em>Sprouting</em> (before dispatch) can be cancelled directly from your Order Tracker or Cart Drawer with instant stock restoration.
             </p>
             <p>
-              <strong className="text-[var(--pb-ink)]">Damaged / Wrong Plant Claim (48 Hours):</strong> If a stem breaks, soil spills severely, or you receive the wrong species, submit a claim within 48 hours of delivery with a clear unboxing photo via Profile &rarr; Returns &amp; Photo Claims.
+              <strong className="text-[var(--pb-ink)]">Damaged / Wrong Plant Claim:</strong> Submit a claim with unboxing photos via Profile &rarr; Orders &amp; Photo Claims (owner-confirmed return window applies; proposed draft window: 48 hours from delivery).
             </p>
             <p>
-              <strong className="text-[var(--pb-ink)]">Refund Timeline:</strong> Approved prepaid refunds (UPI, Card, NetBanking, Wallets) are processed back to the original payment method within 5–7 working days. Free replacements dispatch within 48 hours of approval.
+              <strong className="text-[var(--pb-ink)]">Refund Settlement:</strong> Approved prepaid refunds process back to the original payment source (Razorpay UPI/Card/NetBanking/Wallet). COD order refunds require verified bank/UPI confirmation.
             </p>
           </div>
         )}
 
         {tab === 'privacy' && (
           <div className="space-y-3 text-xs leading-relaxed text-[var(--pb-ink-muted)]">
-            <div className="flex items-center gap-2 font-bold text-sm text-[var(--pb-ink)]">
-              <Shield className="w-4 h-4 text-[var(--color-text-green)]" />
-              Privacy Policy (Digital Personal Data Protection Act, 2023)
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 font-bold text-sm text-[var(--pb-ink)]">
+                <Shield className="w-4 h-4 text-[var(--color-text-green)]" />
+                Privacy Policy — DPDP Act, 2023 (Draft)
+              </div>
+              <span className="text-[11px] font-semibold">Last updated: {SITE_CONFIG.lastUpdated}</span>
             </div>
             <p>
-              <strong className="text-[var(--pb-ink)]">Data Collected & Purpose:</strong> Name, delivery address, Indian mobile number, and email are collected solely to fulfill orders, verify pincode serviceability, provide GST invoices, and handle plant arrival claims.
+              <strong className="text-[var(--pb-ink)]">Minimal Data Collected:</strong> Name, delivery address, Indian mobile number, and email are collected only to fulfill orders, verify pincode delivery, issue GST invoices, and respond to support or damage claims.
             </p>
             <p>
-              <strong className="text-[var(--pb-ink)]">Granular Consent & Withdrawal:</strong> Promotional or WhatsApp/SMS/Email order alerts are never pre-ticked. You may withdraw consent, view stored data, or permanently delete your account from Profile &rarr; Security at any time.
+              <strong className="text-[var(--pb-ink)]">Explicit Consent &amp; Unsubscribe:</strong> Order/marketing WhatsApp, SMS, and Email toggles are never pre-ticked. Promotional emails include clear opt-out/unsubscribe instructions, and consent can be withdrawn anytime via Account Security or the Grievance desk.
             </p>
             <p>
-              <strong className="text-[var(--pb-ink)]">Retention & Storage:</strong> Payment details are handled via Razorpay; card numbers are never stored on our servers. Tax invoice records are retained per statutory Indian GST accounting periods.
+              <strong className="text-[var(--pb-ink)]">Children&apos;s Data &amp; Parental Consent (DPDP Section 9):</strong> Planet Bloom is intended for adults (18+). We do not knowingly track, profile, or target ads to minors, nor collect personal data from individuals under 18 without verifiable parent or lawful guardian consent.
             </p>
             <p>
-              <strong className="text-[var(--pb-ink)]">Compliance Note:</strong> Grievance inquiries regarding personal data may be submitted directly via the Complaints &amp; Grievance tab and escalated to the Data Protection Board of India where applicable.
+              <strong className="text-[var(--pb-ink)]">Third-Party Processors:</strong> Firebase Auth &amp; Cloud Firestore (<code>asia-southeast1</code>), Google Cloud SQL (<code>asia-southeast1</code>), Razorpay (for payments), Gmail/Resend email relay (strictly for contact replies), and consented GA4 analytics. Card/UPI credentials are never stored on our servers.
             </p>
+            <div className="rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-bold text-[var(--pb-ink)]">Need your data deleted or exported?</p>
+                <p className="text-[11px]">
+                  Signed-in users can delete cloud account data in Profile Security; guests can submit a removal request via Grievance &amp; Data Removal.
+                </p>
+              </div>
+              <div className="flex gap-2 flex-wrap">
+                {firebaseUser && onJumpToProfileSecurity && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<Trash2 className="w-3.5 h-3.5" />}
+                    label="Account Security"
+                    onClick={() => {
+                      onClose();
+                      onJumpToProfileSecurity();
+                    }}
+                  />
+                )}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  label="Request Data Deletion"
+                  onClick={() => {
+                    setCategory('Privacy / DPDP Deletion Request');
+                    setTab('grievance');
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'cookie' && (
+          <div className="space-y-3 text-xs leading-relaxed text-[var(--pb-ink-muted)]">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 font-bold text-sm text-[var(--pb-ink)]">
+                <Cookie className="w-4 h-4 text-[var(--color-text-green)]" />
+                Cookie &amp; Storage Policy (Draft)
+              </div>
+              <span className="text-[11px] font-semibold">Last updated: {SITE_CONFIG.lastUpdated}</span>
+            </div>
+            <p>
+              <strong className="text-[var(--pb-ink)]">Strictly Necessary Storage:</strong> Browser <code>localStorage</code> stores your cart, wishlist, garden tracker, theme mode, and cookie preference. Campaign UTM parameters stay in <code>sessionStorage</code> for your active visit only.
+            </p>
+            <p>
+              <strong className="text-[var(--pb-ink)]">Analytics Cookies (Consent-Gated):</strong> Google Analytics (GA4) scripts remain completely blocked unless you explicitly click <strong>Accept</strong> on the cookie banner. Declining or ignoring the banner keeps analytics disabled with zero reduction in store functionality.
+            </p>
+            <p>
+              <strong className="text-[var(--pb-ink)]">Change Preference Anytime:</strong> Clear site storage in your browser settings or update preferences below:
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                label="Reset Cookie Choice"
+                onClick={() => {
+                  try {
+                    window.localStorage.removeItem('pb_cookie_consent');
+                    window.location.reload();
+                  } catch {
+                    // ignore
+                  }
+                }}
+              />
+            </div>
           </div>
         )}
 
         {tab === 'terms' && (
           <div className="space-y-3 text-xs leading-relaxed text-[var(--pb-ink-muted)]">
-            <div className="flex items-center gap-2 font-bold text-sm text-[var(--pb-ink)]">
-              <FileText className="w-4 h-4 text-[var(--color-text-green)]" />
-              Terms & Conditions
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 font-bold text-sm text-[var(--pb-ink)]">
+                <FileText className="w-4 h-4 text-[var(--color-text-green)]" />
+                Terms &amp; Conditions (Draft)
+              </div>
+              <span className="text-[11px] font-semibold">Last updated: {SITE_CONFIG.lastUpdated}</span>
             </div>
             <p>
-              <strong className="text-[var(--pb-ink)]">Merchant Details:</strong> Planet Bloom (Founder: Sohan Jana), QQQP+78F Raghurampur, West Bengal, India · {SITE_CONFIG.siteUrl}.
+              <strong className="text-[var(--pb-ink)]">Merchant Disclosure:</strong> {SITE_CONFIG.brand} (Founder: {SITE_CONFIG.founder}) ·{' '}
+              {SITE_CONFIG.legalEntityName ? SITE_CONFIG.legalEntityName : '[Legal entity name pending owner input]'} ·{' '}
+              {SITE_CONFIG.gstin ? `GSTIN: ${SITE_CONFIG.gstin}` : '[GSTIN / registration status pending CA confirmation]'} · {SITE_CONFIG.address}.
             </p>
             <p>
-              <strong className="text-[var(--pb-ink)]">Natural Variation:</strong> Every plant is living and unique; minor leaf variations or height within the selected size bracket are natural.
+              <strong className="text-[var(--pb-ink)]">Natural Botanical Variation:</strong> Every plant is living and unique; leaf counts, variegation patterns, and slight height shifts within your selected size range are natural.
             </p>
             <p>
-              <strong className="text-[var(--pb-ink)]">Pricing & Server Verification:</strong> All prices are in INR. Final cart totals, coupons, and stock availability are authoritatively computed and cryptographically signed by our server prior to order confirmation.
+              <strong className="text-[var(--pb-ink)]">Server-Authoritative Pricing:</strong> All product totals, pot upgrades, coupon eligibility, GST calculations, and shipping charges are calculated and HMAC-verified on our server before any order is accepted.
             </p>
             <p>
-              <strong className="text-[var(--pb-ink)]">Legal Review Reminder:</strong> Registered entity GSTIN, IEC (if exporting), FSSAI/Phytosanitary permits, and formal arbitration venue terms should be finalized with a qualified Indian Chartered Accountant / legal counsel prior to high-volume commercial launch.
+              <strong className="text-[var(--pb-ink)]">Age Eligibility:</strong> By placing an order, you confirm that you are 18 years or older, or ordering with verifiable consent from a parent/legal guardian.
             </p>
           </div>
         )}
 
         {tab === 'grievance' && (
           <div className="space-y-4">
-            <div className="rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3.5 text-xs space-y-1">
-              <p className="font-bold">Grievance Officer Disclosure (Consumer Protection E-Commerce Rules, 2020)</p>
+            <div className="rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] p-3.5 text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="font-bold">Grievance Officer &amp; Data Deletion Desk</p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={copiedContact ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  label={copiedContact ? 'Copied!' : 'Copy Details'}
+                  onClick={async () => {
+                    const ok = await copyTextWithFallback(
+                      `${SITE_CONFIG.founder} | ${SITE_CONFIG.address} | ${contactLine}`,
+                    );
+                    if (ok) {
+                      setCopiedContact(true);
+                      window.setTimeout(() => setCopiedContact(false), 2000);
+                    }
+                  }}
+                />
+              </div>
               <p className="text-[var(--pb-ink-muted)]">
-                <strong>Grievance Officer:</strong> Sohan Jana · Founder & Operations Lead
+                <strong>Grievance Officer:</strong> {SITE_CONFIG.founder} · Founder &amp; Operations Lead
               </p>
               <p className="text-[var(--pb-ink-muted)]">
-                <strong>Address:</strong> QQQP+78F Raghurampur, West Bengal, India
+                <strong>Address:</strong> {SITE_CONFIG.address}
               </p>
               <p className="text-[var(--pb-ink-muted)]">
-                <strong>Contact Email:</strong> {SITE_CONFIG.email || 'santanu77jana@gmail.com'} ·{' '}
-                <strong>SLA:</strong> Acknowledgement within 48 hours · Resolution within 1 month
+                <strong>Contact Email:</strong> {SITE_CONFIG.email || 'Pending verified domain email (use form below)'}{' '}
+                {SITE_CONFIG.phoneDisplay ? `· Phone: ${SITE_CONFIG.phoneDisplay}` : ''}
+              </p>
+              <p className="text-[var(--pb-ink-muted)]">
+                <strong>Statutory Target:</strong> Acknowledgement within 48 hours · Resolution within 1 month (Consumer Protection E-Commerce Rules, 2020 &amp; DPDP Act, 2023).
               </p>
             </div>
 
             {ticketResult && (
               <Banner
                 status="success"
-                title={`Complaint Logged · ${ticketResult.ticketNumber}`}
+                title={`Request Logged · ${ticketResult.ticketNumber}`}
                 description={ticketResult.slaNote}
               />
             )}
@@ -280,7 +424,7 @@ export const PolicyHubModal: React.FC<PolicyHubModalProps> = ({
               </div>
               <div>
                 <label htmlFor="grv-category" className="block text-xs font-bold mb-1">
-                  Complaint Category
+                  Request / Complaint Category
                 </label>
                 <select
                   id="grv-category"
@@ -291,24 +435,35 @@ export const PolicyHubModal: React.FC<PolicyHubModalProps> = ({
                   <option value="Damaged / Sick Plant">Damaged / Sick Plant on Arrival</option>
                   <option value="Payment / Double Charge">Payment / Refund Issue</option>
                   <option value="Late Dispatch / Courier">Late Dispatch / Courier Problem</option>
-                  <option value="Privacy / DPDP Request">Privacy / Data Removal Request</option>
+                  <option value="Privacy / DPDP Deletion Request">Privacy / Data Deletion Request (DPDP Act)</option>
                   <option value="Other Grievance">Other Grievance</option>
                 </select>
               </div>
               <TextArea
-                label="Describe your issue"
+                label="Describe your issue or deletion request"
                 isRequired
                 value={message}
                 onChange={setMessage}
-                placeholder="Include what happened and preferred resolution..."
+                placeholder="Include order ID, details, or which personal records you want removed..."
               />
+              <label className="flex items-start gap-2 text-[11px] text-[var(--pb-ink-muted)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={grievanceConsent}
+                  onChange={(e) => setGrievanceConsent(e.target.checked)}
+                  className="mt-0.5 shrink-0"
+                />
+                <span>
+                  I confirm I am 18+ (or have verifiable parent/guardian consent) and consent to Planet Bloom processing this request solely to resolve my complaint or data removal request.
+                </span>
+              </label>
               <Button
                 type="submit"
                 variant="primary"
                 size="md"
                 width="100%"
                 isLoading={busy}
-                label={busy ? 'Logging Grievance…' : 'Submit Formal Complaint'}
+                label={busy ? 'Logging Request…' : 'Submit Request'}
               />
             </form>
           </div>

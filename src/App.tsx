@@ -3,7 +3,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { LayerProvider } from '@astryxdesign/core/Layer';
 import { Theme } from '@astryxdesign/core/theme';
 import { matchaTheme } from '@astryxdesign/theme-matcha/built';
-import { Mail, Menu } from 'lucide-react';
+import { Mail, Menu, Moon, Sun } from 'lucide-react';
 import { PLANTS } from './data/plants';
 import {
   CareReminder,
@@ -15,18 +15,21 @@ import {
   Order,
   Plant,
   PlantCategory,
+  PlantSize,
   PotStyle,
   QueryTicket,
   ReturnRequest,
   RoomType,
   SavedAddress,
   SavedItem,
+  StoreBanner,
+  StoreCoupon,
   UserNotification,
   WindowId,
   WindowState,
 } from './types';
 import { readStorage, writeStorage } from './utils/storage';
-import { reportClientError } from './utils/api';
+import { fetchServerCatalog, reportClientError, ServerProductRow } from './utils/api';
 import { ConfettiLeaf, EffectsLayer, FlyItem } from './components/EffectsLayer';
 import { PlantSimulatorHero } from './components/PlantSimulatorHero';
 import { AboutSection } from './components/AboutSection';
@@ -47,14 +50,16 @@ import { AdminPanel } from './components/AdminPanel';
 import { InvoiceModal } from './components/InvoiceModal';
 import { HamburgerMenu } from './components/HamburgerMenu';
 import { GmailComposePreset, GmailWorkspaceDrawer } from './components/GmailWorkspaceDrawer';
+import { PolicyHubModal, PolicyTab } from './components/PolicyHubModal';
+import { GoogleFormsSection } from './components/GoogleFormsSection';
+import { GoogleSheetsSection } from './components/GoogleSheetsSection';
 import {
   BackToTopButton,
   CookieConsentBanner,
   FloatingContactMenu,
-  PrivacyPolicyModal,
   ScrollProgressBar,
 } from './components/SiteChromeExtras';
-import { captureUtmParams, SITE_CONFIG } from './utils/siteEnhancements';
+import { captureUtmParams, SITE_CONFIG, trackAnalyticsEvent } from './utils/siteEnhancements';
 import { useFirebase } from './components/FirebaseProvider';
 import {
   addWishlistCloud,
@@ -135,6 +140,12 @@ const INITIAL_WINDOWS: Record<WindowId, WindowState> = {
   stickers: { id: 'stickers', title: 'STICKERS_99.EXE', isOpen: false, minimized: false, x: 180, y: 140, z: 73 },
 };
 
+const SIZE_MULT: Record<PlantSize, number> = {
+  Small: 0.85,
+  Medium: 1.0,
+  Large: 1.35,
+};
+
 export default function App() {
   const {
     authReady,
@@ -184,30 +195,26 @@ export default function App() {
   const [notifications, setNotifications] = useState<UserNotification[]>(() =>
     readStorage<UserNotification[]>('pb_notifications', []),
   );
+
+  // Overlays (non-stacking: opening one closes conflicting drawers/modals)
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authModalTab, setAuthModalTab] = useState<'login' | 'signup' | 'reset'>('login');
+  const [authModalTab, setAuthModalTab] = useState<'login' | 'signup' | 'phone' | 'reset'>('login');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileInitialTab, setProfileInitialTab] = useState<'profile' | 'addresses' | 'orders' | 'notifications' | 'security'>('profile');
   const [adminOpen, setAdminOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [gmailOpen, setGmailOpen] = useState(false);
   const [gmailPreset, setGmailPreset] = useState<GmailComposePreset | null>(null);
-  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [policyModalTab, setPolicyModalTab] = useState<PolicyTab | null>(null);
   const [headerScrolled, setHeaderScrolled] = useState(false);
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
+
+  // Live catalog from Cloud SQL + Firestore overrides
+  const [serverProducts, setServerProducts] = useState<ServerProductRow[]>([]);
+  const [liveCoupons, setLiveCoupons] = useState<StoreCoupon[]>([]);
+  const [storeBanners, setStoreBanners] = useState<StoreBanner[]>([]);
   const [catalogOverrides, setCatalogOverrides] = useState<Record<string, CatalogOverride>>({});
-
-  const isAdmin = Boolean(
-    firebaseUser?.emailVerified &&
-      firebaseUser.email?.toLowerCase() === 'santanu77jana@gmail.com',
-  );
-
-  const effectivePlants = useMemo(() => {
-    return PLANTS.filter((p) => catalogOverrides[p.id]?.active !== false).map((p) => {
-      const ov = catalogOverrides[p.id];
-      return ov ? { ...p, stock: ov.stock, price: ov.price } : p;
-    });
-  }, [catalogOverrides]);
 
   const [activeCategory, setActiveCategory] = useState<'All' | PlantCategory>('All');
   const [query, setQuery] = useState('');
@@ -230,6 +237,114 @@ export default function App() {
     const p = window.location.pathname;
     return p !== '/' && p !== '/index.html';
   });
+
+  const isAdmin = Boolean(
+    firebaseUser?.email?.toLowerCase() === 'santanu77jana@gmail.com' &&
+      (firebaseUser.emailVerified || firebaseUser.providerData?.some((p) => p.providerId === 'google.com')),
+  );
+
+  const closeAllOverlays = useCallback(() => {
+    setAuthModalOpen(false);
+    setProfileOpen(false);
+    setAdminOpen(false);
+    setMenuOpen(false);
+    setGmailOpen(false);
+    setPolicyModalTab(null);
+    setCartOpen(false);
+    setInspectedPlant(null);
+    setInvoiceOrder(null);
+  }, []);
+
+  const openPolicy = useCallback(
+    (tab: PolicyTab) => {
+      closeAllOverlays();
+      setPolicyModalTab(tab);
+    },
+    [closeAllOverlays],
+  );
+
+  const refreshServerCatalog = useCallback(async () => {
+    const res = await fetchServerCatalog();
+    if (res.ok) {
+      setServerProducts(res.products);
+      setLiveCoupons(res.coupons);
+      setStoreBanners(res.banners);
+    }
+  }, []);
+
+  const effectivePlants = useMemo(() => {
+    const serverById = new Map(serverProducts.map((sp) => [sp.plantId, sp]));
+    const baseById = new Map(PLANTS.map((p) => [p.id, p]));
+
+    const mergedBase = PLANTS.map((p) => {
+      const sp = serverById.get(p.id);
+      const ov = catalogOverrides[p.id];
+      const price = sp?.price ?? ov?.price ?? p.price;
+      const originalPrice = Math.max(price, sp?.originalPrice ?? p.originalPrice ?? price);
+      const discountPct = originalPrice > price ? Math.round(((originalPrice - price) / originalPrice) * 100) : 0;
+      return {
+        ...p,
+        price,
+        originalPrice,
+        discountPct,
+        stock: sp?.stock ?? ov?.stock ?? p.stock,
+        active: sp ? sp.active : ov?.active ?? true,
+        isCombo: sp?.isCombo ?? p.isCombo,
+        hsnCode: sp?.hsnCode ?? p.hsnCode,
+        gstRatePct: sp?.gstRatePct ?? p.gstRatePct,
+      };
+    });
+
+    // Include any new admin-created products present only in Cloud SQL
+    const customRows: Plant[] = serverProducts
+      .filter((sp) => !baseById.has(sp.plantId) && sp.active)
+      .map((sp) => ({
+        id: sp.plantId,
+        name: sp.name,
+        scientificName: sp.scientificName || sp.name,
+        category: (sp.category as PlantCategory) || 'Indoor Jungle',
+        tags: [sp.category.toLowerCase(), sp.sunlight.toLowerCase()],
+        regionId: 'india',
+        origin: sp.origin || 'India',
+        price: sp.price,
+        originalPrice: Math.max(sp.price, sp.originalPrice || sp.price),
+        discountPct:
+          sp.originalPrice > sp.price
+            ? Math.round(((sp.originalPrice - sp.price) / sp.originalPrice) * 100)
+            : 0,
+        rating: 5.0,
+        reviewsCount: 0,
+        stock: sp.stock,
+        sunlight: (sp.sunlight as Plant['sunlight']) || 'Indirect',
+        watering: (sp.watering as Plant['watering']) || 'Moderate',
+        waterEveryDays: sp.waterEveryDays || 5,
+        petSafe: sp.petSafe,
+        roomTypes: ['Living Room'],
+        soil: sp.soil || 'Well-draining coco-perlite blend',
+        fertilizer: sp.fertilizer || 'Organic NPK every 4 weeks',
+        tempRange: sp.tempRange || '18°C – 32°C',
+        difficulty: 'Easy',
+        hasFlowers: false,
+        funFact: sp.funFact || 'Raised with care at Raghurampur Nursery.',
+        description: sp.description,
+        imageUrl: sp.imageUrl || undefined,
+        isCombo: sp.isCombo,
+        hsnCode: sp.hsnCode,
+        gstRatePct: sp.gstRatePct,
+        active: sp.active,
+        artKey: (sp.artKey as Plant['artKey']) || 'monstera',
+        palette: { bg: '#E6EFE6', bgDark: '#163126', leaf: '#235E3A', leafDark: '#133A22', accent: '#C6FF3D', pot: '#D08159' },
+        reviews: [],
+      }));
+
+    return [...mergedBase, ...customRows].filter((p) => p.active !== false);
+  }, [serverProducts, catalogOverrides]);
+
+  useEffect(() => {
+    document.title = isNotFound
+      ? 'Page Not Found (404) | Planet Bloom'
+      : 'Plant Shop & 3D Care Simulator | Planet Bloom';
+  }, [isNotFound]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -294,9 +409,10 @@ export default function App() {
     }
   }, [authError, flashToast, clearAuthError]);
 
-  // Load public non-PII community feedback & catalog stock/price overrides once on boot
+  // Load public non-PII community feedback, live Cloud SQL catalog & Firestore catalog overrides on boot
   useEffect(() => {
     let active = true;
+    void refreshServerCatalog();
     loadPublicFeedback()
       .then((remote) => {
         if (!active || remote.length === 0) return;
@@ -315,7 +431,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshServerCatalog]);
 
   // Sync user account & cloud data when Firebase Auth resolves
   const syncedUidRef = useRef<string | null>(null);
@@ -326,19 +442,22 @@ export default function App() {
     if (!authReady) return;
     if (!firebaseUser) {
       syncedUidRef.current = null;
-      // Clear any stale cached guest/demo profile so it can never bypass real login
       setUser(null);
       return;
     }
 
     const baseProfile: DemoUser = {
       name: firebaseUser.displayName || 'Plant Lover',
-      email: firebaseUser.email || 'user@planetbloom.in',
+      email: firebaseUser.email || firebaseUser.phoneNumber || 'member@planetbloom.in',
       city: user?.city || 'Raghurampur, West Bengal',
+      phone: firebaseUser.phoneNumber || user?.phone,
       photoUrl: firebaseUser.photoURL || undefined,
     };
 
-    if (!firebaseUser.emailVerified) {
+    const isVerifiedIdentity =
+      firebaseUser.emailVerified || Boolean(firebaseUser.phoneNumber);
+
+    if (!isVerifiedIdentity) {
       syncedUidRef.current = null;
       setUser(baseProfile);
       return;
@@ -404,6 +523,7 @@ export default function App() {
   }, [signInWithGoogle]);
 
   const spawnConfetti = useCallback((x: number, y: number) => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const colors = ['#C6FF3D', '#FF7FA8', '#C8B6FF', '#4BA356', '#FFD166'];
     const burst: ConfettiLeaf[] = Array.from({ length: 18 }, (_, i) => {
       const ang = (Math.PI * 2 * i) / 18 + Math.random() * 0.35;
@@ -442,12 +562,32 @@ export default function App() {
   }, []);
 
   const handleAddToCart = useCallback(
-    (plant: Plant, e?: React.MouseEvent<HTMLElement>, potStyle: PotStyle = 'Terracotta', extra = 0) => {
+    (
+      plant: Plant,
+      e?: React.MouseEvent<HTMLElement>,
+      potStyle: PotStyle = 'Terracotta',
+      extra = 0,
+      plantSize: PlantSize = 'Medium',
+      overrideUnitPrice?: number,
+    ) => {
+      if (plant.stock <= 0) {
+        flashToast(`${plant.name} is currently out of stock.`);
+        return;
+      }
       launchFlyToPot(e, plant.palette.accent);
-      const unitPrice = plant.price + extra;
-      let nextItem: CartItem = { plantId: plant.id, quantity: 1, potStyle, unitPrice };
+      const computedUnit =
+        overrideUnitPrice ?? Math.round(plant.price * (SIZE_MULT[plantSize] ?? 1)) + extra;
+      let nextItem: CartItem = {
+        plantId: plant.id,
+        quantity: 1,
+        potStyle,
+        plantSize,
+        unitPrice: computedUnit,
+      };
       setCart((prev) => {
-        const idx = prev.findIndex((i) => i.plantId === plant.id && i.potStyle === potStyle);
+        const idx = prev.findIndex(
+          (i) => i.plantId === plant.id && i.potStyle === potStyle && (i.plantSize || 'Medium') === plantSize,
+        );
         if (idx >= 0) {
           const copy = [...prev];
           nextItem = { ...copy[idx], quantity: Math.min(50, copy[idx].quantity + 1) };
@@ -461,7 +601,8 @@ export default function App() {
           handleSyncError('cart_sync', err, 'Added locally — cloud cart sync failed.'),
         );
       }
-      flashToast(`Added ${plant.name} (${potStyle}) to your pot!`);
+      trackAnalyticsEvent('add_to_cart', { item_id: plant.id, item_name: plant.name, value: computedUnit });
+      flashToast(`Added ${plant.name} (${plantSize} · ${potStyle}) to your pot!`);
     },
     [launchFlyToPot, flashToast, firebaseUser, handleSyncError],
   );
@@ -502,7 +643,9 @@ export default function App() {
   const handleSurpriseMe = (e: React.MouseEvent<HTMLButtonElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     spawnConfetti(rect.left + rect.width / 2, rect.top);
-    const pick = PLANTS[Math.floor(Math.random() * PLANTS.length)];
+    const pool = effectivePlants.length > 0 ? effectivePlants : PLANTS;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    closeAllOverlays();
     setInspectedPlant(pick);
   };
 
@@ -539,6 +682,21 @@ export default function App() {
     }
     flashToast(`${plant.name} added to My Garden!`);
   };
+
+  const handleCancelOrderState = useCallback(
+    (orderId: string, reason: string) => {
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? { ...o, status: 'Cancelled', stage: 99, cancelReason: reason }
+            : o,
+        ),
+      );
+      void refreshServerCatalog();
+      flashToast(`Order ${orderId} cancelled and inventory restored.`);
+    },
+    [refreshServerCatalog, flashToast],
+  );
 
   const handleOpenWindow = (id: WindowId) => {
     zCounterRef.current += 1;
@@ -596,11 +754,11 @@ export default function App() {
 
           {/* Clean 3-Zone Top Navigation Bar */}
           <header
-            className={`fixed top-0 left-0 right-0 z-50 h-16 px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-6 bg-[var(--pb-bg)]/92 backdrop-blur-md border-b border-[var(--pb-border)] transition-shadow duration-200 ${
+            className={`fixed top-0 left-0 right-0 z-50 h-16 px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-6 bg-[var(--pb-surface-solid)] border-b border-[var(--pb-border)] transition-shadow duration-200 ${
               headerScrolled ? 'shadow-md shadow-forest-950/10 dark:shadow-black/35' : ''
             }`}
           >
-            {/* Zone 1: Hamburger Menu Trigger + Brand Wordmark */}
+            {/* Zone 1: Hamburger Menu Trigger + Clickable Brand Logo */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
               <Button
                 variant="secondary"
@@ -609,7 +767,10 @@ export default function App() {
                 icon={<Menu size={18} aria-hidden="true" />}
                 label="Open menu"
                 aria-expanded={menuOpen}
-                onClick={() => setMenuOpen(true)}
+                onClick={() => {
+                  closeAllOverlays();
+                  setMenuOpen(true);
+                }}
               />
               <a
                 href="#hero"
@@ -617,14 +778,15 @@ export default function App() {
                   e.preventDefault();
                   handleNavigate('hero');
                 }}
-                className="pb-font-display text-[15px] sm:text-xl font-extrabold tracking-tight text-[var(--pb-ink)] truncate"
+                className="pb-font-display text-[15px] sm:text-xl font-extrabold tracking-tight text-[var(--pb-ink)] truncate flex items-center gap-1.5"
               >
-                Planet Bloom
+                <span aria-hidden="true">🌱</span>
+                <span>Planet Bloom</span>
               </a>
             </div>
 
             {/* Zone 2: 5 concise single-line nav links */}
-            <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[var(--pb-ink-muted)]">
+            <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-7 text-sm font-medium text-[var(--pb-ink-muted)]">
               <button type="button" onClick={() => handleNavigate('hero')} className="hover:text-[var(--pb-ink)] cursor-pointer whitespace-nowrap shrink-0">
                 Simulator
               </button>
@@ -651,7 +813,10 @@ export default function App() {
                   isIconOnly
                   icon={<Mail size={18} aria-hidden="true" />}
                   label="Open Gmail and Care Journal"
-                  onClick={() => setGmailOpen(true)}
+                  onClick={() => {
+                    closeAllOverlays();
+                    setGmailOpen(true);
+                  }}
                 />
               </div>
               {firebaseUser ? (
@@ -664,7 +829,11 @@ export default function App() {
                       <span className="w-2 h-2 rounded-full bg-sunset shrink-0" aria-hidden="true" />
                     ) : undefined
                   }
-                  onClick={() => setProfileOpen(true)}
+                  onClick={() => {
+                    closeAllOverlays();
+                    setProfileInitialTab('profile');
+                    setProfileOpen(true);
+                  }}
                 />
               ) : (
                 <Button
@@ -673,774 +842,918 @@ export default function App() {
                   isLoading={authBusy}
                   label={authBusy ? 'Signing in…' : 'Sign in'}
                   onClick={() => {
+                    closeAllOverlays();
                     setAuthModalTab('login');
                     setAuthModalOpen(true);
                   }}
                 />
               )}
               <Button
+                variant="secondary"
+                size="md"
+                isIconOnly
+                icon={isNight ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+                label={isNight ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                onClick={() => {
+                  setIsNight((n) => {
+                    const next = !n;
+                    try {
+                      window.localStorage.setItem('pb_night', JSON.stringify(next));
+                      document.documentElement.classList.toggle('dark', next);
+                      document.documentElement.setAttribute('data-theme', next ? 'dark' : 'light');
+                    } catch {}
+                    return next;
+                  });
+                }}
+              />
+              <Button
                 variant="primary"
                 size="md"
                 label={`Cart (${cartCount})`}
-                onClick={() => setCartOpen(true)}
+                onClick={() => {
+                  closeAllOverlays();
+                  setCartOpen(true);
+                }}
               />
             </div>
           </header>
 
-      {/* Main Content */}
-      <main id="main-content" tabIndex={-1} className="focus:outline-none">
-        <PlantSimulatorHero
-          isNight={isNight}
-          onExploreShop={() => handleNavigate('shop')}
-          onInspectPlant={(p) => setInspectedPlant(p)}
-        />
+          {/* Main Content */}
+          <main id="main-content" tabIndex={-1} className="focus:outline-none">
+            <PlantSimulatorHero
+              isNight={isNight}
+              onExploreShop={() => handleNavigate('shop')}
+              onInspectPlant={(p) => {
+                closeAllOverlays();
+                setInspectedPlant(p);
+              }}
+            />
 
-        <ParallaxSlides
-          isNight={isNight}
-          onSelectCategory={(cat) => {
-            setActiveCategory(cat);
-            handleNavigate('shop');
-          }}
-          onInspectPlant={(p) => setInspectedPlant(p)}
-          onAddToCart={(plant, e) => handleAddToCart(plant, e)}
-        />
+            <ParallaxSlides
+              isNight={isNight}
+              plants={effectivePlants}
+              onSelectCategory={(cat) => {
+                setActiveCategory(cat);
+                handleNavigate('shop');
+              }}
+              onInspectPlant={(p) => {
+                closeAllOverlays();
+                setInspectedPlant(p);
+              }}
+              onAddToCart={(plant, e) => handleAddToCart(plant, e)}
+            />
 
-        <ShopSection
-          plants={effectivePlants}
-          isNight={isNight}
-          activeCategory={activeCategory}
-          onCategoryChange={setActiveCategory}
-          query={query}
-          onQueryChange={setQuery}
-          filters={filters}
-          onFiltersChange={setFilters}
-          wishlistIds={wishlist}
-          onToggleWishlist={handleToggleWishlist}
-          onInspectPlant={(p) => setInspectedPlant(p)}
-          onAddToCart={(plant, e) => handleAddToCart(plant, e)}
-          onSurpriseMe={handleSurpriseMe}
-          searchInputRef={searchInputRef}
-        />
+            <ShopSection
+              plants={effectivePlants}
+              banners={storeBanners}
+              isNight={isNight}
+              activeCategory={activeCategory}
+              onCategoryChange={setActiveCategory}
+              query={query}
+              onQueryChange={setQuery}
+              filters={filters}
+              onFiltersChange={setFilters}
+              wishlistIds={wishlist}
+              onToggleWishlist={handleToggleWishlist}
+              onInspectPlant={(p) => {
+                closeAllOverlays();
+                setInspectedPlant(p);
+              }}
+              onAddToCart={(plant, e) => handleAddToCart(plant, e)}
+              onSurpriseMe={handleSurpriseMe}
+              searchInputRef={searchInputRef}
+            />
 
-        <CareHub
-          isNight={isNight}
-          isCloudSignedIn={Boolean(firebaseUser)}
-          garden={garden}
-          reminders={reminders}
-          onAddGardenPlant={handleAddToGarden}
-          onWaterGardenPlant={(gpId) => {
-            const nowIso = new Date().toISOString();
-            const matchedReminders = reminders.filter((r) => r.gardenPlantId === gpId);
-            setGarden((prev) =>
-              prev.map((g) => (g.id === gpId ? { ...g, lastWateredAt: nowIso } : g)),
-            );
-            setReminders((prev) =>
-              prev.map((r) => (r.gardenPlantId === gpId ? { ...r, done: true } : r)),
-            );
-            if (firebaseUser) {
-              void updateGardenPlantWatered(firebaseUser.uid, gpId, nowIso).catch((err) =>
-                handleSyncError('garden_water_sync', err, 'Logged locally — cloud sync failed.'),
-              );
-              matchedReminders.forEach((r) => {
-                void toggleReminderCloud(firebaseUser.uid, r.id, true).catch((err) =>
-                  handleSyncError('reminder_water_sync', err),
+            <CareHub
+              isNight={isNight}
+              isCloudSignedIn={Boolean(firebaseUser)}
+              garden={garden}
+              reminders={reminders}
+              onAddGardenPlant={handleAddToGarden}
+              onWaterGardenPlant={(gpId) => {
+                const nowIso = new Date().toISOString();
+                const matchedReminders = reminders.filter((r) => r.gardenPlantId === gpId);
+                setGarden((prev) =>
+                  prev.map((g) => (g.id === gpId ? { ...g, lastWateredAt: nowIso } : g)),
                 );
-              });
-            }
-            flashToast('Watering logged — happy leaves ahead!');
-          }}
-          onRemoveGardenPlant={(gpId) => {
-            const matchedReminders = reminders.filter((r) => r.gardenPlantId === gpId);
-            setGarden((prev) => prev.filter((g) => g.id !== gpId));
-            setReminders((prev) => prev.filter((r) => r.gardenPlantId !== gpId));
-            if (firebaseUser) {
-              void deleteGardenPlantCloud(firebaseUser.uid, gpId).catch((err) =>
-                handleSyncError('garden_delete_sync', err, 'Removed locally — cloud delete failed.'),
-              );
-              matchedReminders.forEach((r) => {
-                void deleteReminderCloud(firebaseUser.uid, r.id).catch((err) =>
-                  handleSyncError('reminder_delete_sync', err),
+                setReminders((prev) =>
+                  prev.map((r) => (r.gardenPlantId === gpId ? { ...r, done: true } : r)),
                 );
-              });
-            }
-          }}
-          onToggleReminder={(remId) => {
-            let nextDone = true;
-            setReminders((prev) =>
-              prev.map((r) => {
-                if (r.id === remId) {
-                  nextDone = !r.done;
-                  return { ...r, done: nextDone };
+                if (firebaseUser) {
+                  void updateGardenPlantWatered(firebaseUser.uid, gpId, nowIso).catch((err) =>
+                    handleSyncError('garden_water_sync', err, 'Logged locally — cloud sync failed.'),
+                  );
+                  matchedReminders.forEach((r) => {
+                    void toggleReminderCloud(firebaseUser.uid, r.id, true).catch((err) =>
+                      handleSyncError('reminder_water_sync', err),
+                    );
+                  });
                 }
-                return r;
-              }),
-            );
-            if (firebaseUser) {
-              void toggleReminderCloud(firebaseUser.uid, remId, nextDone).catch((err) =>
-                handleSyncError('reminder_toggle_sync', err, 'Updated locally — cloud sync failed.'),
-              );
-            }
-          }}
-          onCycleReminder={(remId) => {
-            const target = reminders.find((r) => r.id === remId);
-            const matchedPlant = target ? garden.find((g) => g.id === target.gardenPlantId) : undefined;
-            const days = matchedPlant?.waterEveryDays ?? 7;
-            const nextLabel = target?.type === 'Rotate'
-              ? 'Next week · Rotate 90°'
-              : `In ${days} days · Next cycle`;
-            setReminders((prev) =>
-              prev.map((r) => (r.id === remId ? { ...r, done: false, dueLabel: nextLabel } : r)),
-            );
-            if (firebaseUser) {
-              void updateReminderCycleCloud(firebaseUser.uid, remId, nextLabel, false).catch((err) =>
-                handleSyncError('reminder_cycle_sync', err, 'Rescheduled locally — cloud sync failed.'),
-              );
-            }
-            flashToast(`Next cycle scheduled (${nextLabel}).`);
-          }}
-          onAddToCart={(plant, e) => handleAddToCart(plant, e)}
-          onInspectPlant={(p) => setInspectedPlant(p)}
-          onCelebrate={(x, y) => {
-            spawnConfetti(x, y);
-          }}
-        />
-
-        <PlantDoctor
-          isNight={isNight}
-          onInspectPlant={(p) => setInspectedPlant(p)}
-          onAddToCart={(plant, e) => handleAddToCart(plant, e)}
-        />
-
-        <AboutSection
-          onExploreShop={() => handleNavigate('shop')}
-          onJumpToSupport={() => handleNavigate('feedback')}
-        />
-
-        <FeedbackSection
-          feedbacks={feedbacks}
-          tickets={tickets}
-          isCloudSignedIn={Boolean(firebaseUser)}
-          onSubmitFeedback={(entry, x, y) => {
-            spawnConfetti(x, y);
-            setFeedbacks((prev) => [entry, ...prev]);
-            if (firebaseUser) {
-              void createFeedbackCloud(
-                firebaseUser.uid,
-                firebaseUser.displayName || 'Plant Lover',
-                entry,
-              ).catch((err) => {
-                handleSyncError(
-                  'feedback_create_sync',
-                  err,
-                  'Saved locally — sign in with a verified email to publish.',
+                flashToast('Watering logged — happy leaves ahead!');
+              }}
+              onRemoveGardenPlant={(gpId) => {
+                const matchedReminders = reminders.filter((r) => r.gardenPlantId === gpId);
+                setGarden((prev) => prev.filter((g) => g.id !== gpId));
+                setReminders((prev) => prev.filter((r) => r.gardenPlantId !== gpId));
+                if (firebaseUser) {
+                  void deleteGardenPlantCloud(firebaseUser.uid, gpId).catch((err) =>
+                    handleSyncError('garden_delete_sync', err, 'Removed locally — cloud delete failed.'),
+                  );
+                  matchedReminders.forEach((r) => {
+                    void deleteReminderCloud(firebaseUser.uid, r.id).catch((err) =>
+                      handleSyncError('reminder_delete_sync', err),
+                    );
+                  });
+                }
+              }}
+              onToggleReminder={(remId) => {
+                let nextDone = true;
+                setReminders((prev) =>
+                  prev.map((r) => {
+                    if (r.id === remId) {
+                      nextDone = !r.done;
+                      return { ...r, done: nextDone };
+                    }
+                    return r;
+                  }),
                 );
-              });
-            }
-          }}
-          onSubmitTicket={(ticket) => {
-            setTickets((prev) => [ticket, ...prev]);
-            if (firebaseUser) {
-              void createTicketCloud(firebaseUser.uid, ticket).catch((err) =>
-                handleSyncError('ticket_create_sync', err, 'Ticket saved locally — cloud sync failed.'),
-              );
-            }
-            flashToast(`Support ticket ${ticket.ticketNumber} created!`);
-          }}
-        />
-      </main>
+                if (firebaseUser) {
+                  void toggleReminderCloud(firebaseUser.uid, remId, nextDone).catch((err) =>
+                    handleSyncError('reminder_toggle_sync', err, 'Updated locally — cloud sync failed.'),
+                  );
+                }
+              }}
+              onCycleReminder={(remId) => {
+                const target = reminders.find((r) => r.id === remId);
+                const matchedPlant = target ? garden.find((g) => g.id === target.gardenPlantId) : undefined;
+                const days = matchedPlant?.waterEveryDays ?? 7;
+                const nextLabel = target?.type === 'Rotate'
+                  ? 'Next week · Rotate 90°'
+                  : `In ${days} days · Next cycle`;
+                setReminders((prev) =>
+                  prev.map((r) => (r.id === remId ? { ...r, done: false, dueLabel: nextLabel } : r)),
+                );
+                if (firebaseUser) {
+                  void updateReminderCycleCloud(firebaseUser.uid, remId, nextLabel, false).catch((err) =>
+                    handleSyncError('reminder_cycle_sync', err, 'Rescheduled locally — cloud sync failed.'),
+                  );
+                }
+                flashToast(`Next cycle scheduled (${nextLabel}).`);
+              }}
+              onAddToCart={(plant, e) => handleAddToCart(plant, e)}
+              onInspectPlant={(p) => {
+                closeAllOverlays();
+                setInspectedPlant(p);
+              }}
+              onCelebrate={(x, y) => {
+                spawnConfetti(x, y);
+              }}
+            />
 
-      {/* Footer */}
-      <footer className="border-t border-[var(--pb-border)] py-10 px-4 sm:px-8 text-xs text-[var(--pb-ink-muted)]">
-        <div className="mx-auto max-w-[1380px] space-y-6">
-          <div className="flex flex-col md:flex-row md:items-start justify-between gap-6 text-center md:text-left">
-            <div className="space-y-1.5">
-              <p className="pb-font-display font-bold text-sm text-[var(--pb-ink)]">
-                Planet Bloom · Crafted for indoor jungles across India
-              </p>
-              <p className="font-medium text-[var(--pb-ink)]/85">
-                Nursery Address: {SITE_CONFIG.address}
-              </p>
-              <p className="flex flex-wrap items-center justify-center md:justify-start gap-x-3 gap-y-1">
-                <a
-                  href={SITE_CONFIG.siteUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline font-semibold text-[var(--pb-ink)] hover:text-forest-700 dark:hover:text-lime-neon rounded"
-                >
-                  plant-bloom.sohanjana2013.workers.dev
-                </a>
-                {SITE_CONFIG.phoneE164 && (
+            <PlantDoctor
+              isNight={isNight}
+              onInspectPlant={(p) => {
+                closeAllOverlays();
+                setInspectedPlant(p);
+              }}
+              onAddToCart={(plant, e) => handleAddToCart(plant, e)}
+            />
+
+            <AboutSection
+              onExploreShop={() => handleNavigate('shop')}
+              onJumpToSupport={() => handleNavigate('feedback')}
+            />
+
+            <FeedbackSection
+              feedbacks={feedbacks}
+              tickets={tickets}
+              isCloudSignedIn={Boolean(firebaseUser)}
+              onOpenPolicy={(tab) => openPolicy(tab)}
+              onCelebrate={(x, y) => spawnConfetti(x, y)}
+              onSubmitFeedback={(entry, x, y) => {
+                spawnConfetti(x, y);
+                setFeedbacks((prev) => [entry, ...prev]);
+                if (firebaseUser) {
+                  void createFeedbackCloud(
+                    firebaseUser.uid,
+                    firebaseUser.displayName || 'Plant Lover',
+                    entry,
+                  ).catch((err) => {
+                    handleSyncError(
+                      'feedback_create_sync',
+                      err,
+                      'Saved locally — sign in with a verified email to publish.',
+                    );
+                  });
+                }
+              }}
+              onSubmitTicket={(ticket) => {
+                setTickets((prev) => [ticket, ...prev]);
+                if (firebaseUser) {
+                  void createTicketCloud(firebaseUser.uid, ticket).catch((err) =>
+                    handleSyncError('ticket_create_sync', err, 'Ticket saved locally — cloud sync failed.'),
+                  );
+                }
+                flashToast(`Support ticket ${ticket.ticketNumber} created!`);
+              }}
+            />
+
+            <GoogleFormsSection />
+            <GoogleSheetsSection />
+          </main>
+
+          {/* Footer */}
+          <footer className="border-t border-[var(--pb-border)] py-10 px-4 sm:px-8 text-xs text-[var(--pb-ink-muted)]">
+            <div className="mx-auto max-w-[1380px] space-y-6">
+              <div className="flex flex-col md:flex-row md:items-start justify-between gap-6 text-center md:text-left">
+                <div className="space-y-1.5">
                   <a
-                    href={`tel:${SITE_CONFIG.phoneE164}`}
-                    className="underline font-semibold text-[var(--pb-ink)] hover:text-forest-700 dark:hover:text-lime-neon rounded"
+                    href="#hero"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleNavigate('hero');
+                    }}
+                    className="pb-font-display font-bold text-sm text-[var(--pb-ink)] inline-flex items-center gap-1.5 hover:underline"
                   >
-                    {SITE_CONFIG.phoneDisplay || SITE_CONFIG.phoneE164}
+                    <span aria-hidden="true">🌱</span>
+                    <span>Planet Bloom · Crafted for indoor jungles across India</span>
                   </a>
-                )}
-                {SITE_CONFIG.email && (
-                  <a
-                    href={`mailto:${SITE_CONFIG.email}`}
-                    className="underline font-semibold text-[var(--pb-ink)] hover:text-forest-700 dark:hover:text-lime-neon rounded"
-                  >
-                    {SITE_CONFIG.email}
-                  </a>
-                )}
-              </p>
+                  <p className="font-medium text-[var(--pb-ink)]/85">
+                    Nursery Address: {SITE_CONFIG.address}
+                  </p>
+                  <p className="flex flex-wrap items-center justify-center md:justify-start gap-x-3 gap-y-1">
+                    <a
+                      href={SITE_CONFIG.siteUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline font-semibold text-[var(--pb-ink)] hover:text-forest-700 dark:hover:text-lime-neon rounded"
+                    >
+                      plant-bloom.sohanjana2013.workers.dev
+                    </a>
+                    {SITE_CONFIG.phoneE164 && (
+                      <a
+                        href={`tel:${SITE_CONFIG.phoneE164}`}
+                        className="underline font-semibold text-[var(--pb-ink)] hover:text-forest-700 dark:hover:text-lime-neon rounded"
+                      >
+                        {SITE_CONFIG.phoneDisplay || SITE_CONFIG.phoneE164}
+                      </a>
+                    )}
+                    {SITE_CONFIG.whatsappNumber && (
+                      <a
+                        href={`https://wa.me/${SITE_CONFIG.whatsappNumber}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline font-semibold text-[var(--pb-ink)] hover:text-forest-700 dark:hover:text-lime-neon rounded"
+                      >
+                        WhatsApp
+                      </a>
+                    )}
+                    {SITE_CONFIG.email && (
+                      <a
+                        href={`mailto:${SITE_CONFIG.email}`}
+                        className="underline font-semibold text-[var(--pb-ink)] hover:text-forest-700 dark:hover:text-lime-neon rounded"
+                      >
+                        {SITE_CONFIG.email}
+                      </a>
+                    )}
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  <nav aria-label="Footer navigation" className="flex flex-wrap items-center justify-center md:justify-end gap-x-4 gap-y-2 font-semibold text-[var(--pb-ink)]">
+                    <button type="button" onClick={() => handleNavigate('hero')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
+                      Simulator
+                    </button>
+                    <button type="button" onClick={() => handleNavigate('shop')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
+                      Shop
+                    </button>
+                    <button type="button" onClick={() => handleNavigate('care')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
+                      Care Hub
+                    </button>
+                    <button type="button" onClick={() => handleNavigate('doctor')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
+                      Plant Doctor
+                    </button>
+                    <button type="button" onClick={() => handleNavigate('about')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
+                      About
+                    </button>
+                    <button type="button" onClick={() => handleNavigate('feedback')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
+                      Send Feedback
+                    </button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      label="↑ Top"
+                      onClick={() => {
+                        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                        window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+                      }}
+                    />
+                  </nav>
+
+                  <nav aria-label="Policies and legal compliance" className="flex flex-wrap items-center justify-center md:justify-end gap-x-4 gap-y-1.5 font-medium text-[var(--pb-ink-muted)]">
+                    <button type="button" onClick={() => openPolicy('faq')} className="underline hover:text-[var(--pb-ink)] cursor-pointer">Help &amp; FAQ</button>
+                    <button type="button" onClick={() => openPolicy('shipping')} className="underline hover:text-[var(--pb-ink)] cursor-pointer">Shipping Policy</button>
+                    <button type="button" onClick={() => openPolicy('refund')} className="underline hover:text-[var(--pb-ink)] cursor-pointer">Refunds &amp; Cancel</button>
+                    <button type="button" onClick={() => openPolicy('privacy')} className="underline hover:text-[var(--pb-ink)] cursor-pointer">Privacy Policy</button>
+                    <button type="button" onClick={() => openPolicy('cookie')} className="underline hover:text-[var(--pb-ink)] cursor-pointer">Cookie Policy</button>
+                    <button type="button" onClick={() => openPolicy('terms')} className="underline hover:text-[var(--pb-ink)] cursor-pointer">Terms</button>
+                    <button type="button" onClick={() => openPolicy('grievance')} className="underline hover:text-[var(--pb-ink)] cursor-pointer">Grievance &amp; Data Deletion</button>
+                  </nav>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-[var(--pb-border)] flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
+                <p className="text-xs text-[var(--pb-ink-muted)]">
+                  © {new Date().getFullYear()} {SITE_CONFIG.brand}. All rights reserved.
+                </p>
+                <p className="text-xs text-[var(--pb-ink-muted)]">
+                  Policies updated: {SITE_CONFIG.lastUpdated} · Prices in INR ·{' '}
+                  {firebaseUser ? 'Synced to cloud account' : 'Sign in for cloud sync'}
+                </p>
+              </div>
             </div>
+          </footer>
 
-            <nav aria-label="Footer navigation" className="flex flex-wrap items-center justify-center md:justify-end gap-x-5 gap-y-2 font-semibold text-[var(--pb-ink)]">
-              <button type="button" onClick={() => handleNavigate('hero')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
-                Simulator
-              </button>
-              <button type="button" onClick={() => handleNavigate('shop')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
-                Shop
-              </button>
-              <button type="button" onClick={() => handleNavigate('care')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
-                Care Hub
-              </button>
-              <button type="button" onClick={() => handleNavigate('doctor')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
-                Plant Doctor
-              </button>
-              <button type="button" onClick={() => handleNavigate('about')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
-                About
-              </button>
-              <button type="button" onClick={() => handleNavigate('feedback')} className="hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
-                Support &amp; FAQ
-              </button>
-              <button type="button" onClick={() => setPrivacyOpen(true)} className="underline hover:text-forest-700 dark:hover:text-lime-neon cursor-pointer">
-                Privacy Policy
-              </button>
-              <Button
-                variant="secondary"
-                size="sm"
-                label="↑ Top"
-                onClick={() => {
-                  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                  window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
-                }}
-              />
-            </nav>
-          </div>
+          {/* Product Detail Modal */}
+          {inspectedPlant && (
+            <ProductModal
+              plant={inspectedPlant}
+              allPlants={effectivePlants}
+              isNight={isNight}
+              wishlisted={wishlist.includes(inspectedPlant.id)}
+              currentUid={firebaseUser?.uid ?? null}
+              userName={user?.name || firebaseUser?.displayName || ''}
+              userCity={user?.city || ''}
+              isCloudSignedIn={Boolean(firebaseUser)}
+              isEmailVerified={Boolean(firebaseUser?.emailVerified)}
+              isAdmin={isAdmin}
+              onOpenAuth={(tab) => {
+                closeAllOverlays();
+                setAuthModalTab(tab || 'login');
+                setAuthModalOpen(true);
+              }}
+              onFlash={flashToast}
+              onClose={() => setInspectedPlant(null)}
+              onToggleWishlist={handleToggleWishlist}
+              onAddToCart={handleAddToCart}
+              onBuyNow={(plant, potStyle, extra, plantSize = 'Medium', overrideUnitPrice) => {
+                handleAddToCart(plant, undefined, potStyle, extra, plantSize, overrideUnitPrice);
+                closeAllOverlays();
+                setCartOpen(true);
+              }}
+              onAddToGarden={(p) => handleAddToGarden(p)}
+              onInspectPlant={(p) => setInspectedPlant(p)}
+            />
+          )}
 
-          <div className="pt-4 border-t border-[var(--pb-border)] flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
-            <p className="text-xs text-[var(--pb-ink-muted)]">
-              © {new Date().getFullYear()} {SITE_CONFIG.brand}. All rights reserved.
-            </p>
-            <p className="text-xs text-[var(--pb-ink-muted)]">
-              Last updated: {SITE_CONFIG.lastUpdated} · Prices in INR ·{' '}
-              {firebaseUser ? 'Synced to cloud account' : 'Sign in for cloud sync'}
-            </p>
-          </div>
-        </div>
-      </footer>
-
-      {/* Product Detail Modal */}
-      {inspectedPlant && (
-        <ProductModal
-          plant={inspectedPlant}
-          isNight={isNight}
-          wishlisted={wishlist.includes(inspectedPlant.id)}
-          currentUid={firebaseUser?.uid ?? null}
-          userName={user?.name || firebaseUser?.displayName || ''}
-          userCity={user?.city || ''}
-          isCloudSignedIn={Boolean(firebaseUser)}
-          isEmailVerified={Boolean(firebaseUser?.emailVerified)}
-          isAdmin={isAdmin}
-          onOpenAuth={(tab) => {
-            setInspectedPlant(null);
-            setAuthModalTab(tab || 'login');
-            setAuthModalOpen(true);
-          }}
-          onFlash={flashToast}
-          onClose={() => setInspectedPlant(null)}
-          onToggleWishlist={handleToggleWishlist}
-          onAddToCart={handleAddToCart}
-          onBuyNow={(plant, potStyle, extra) => {
-            handleAddToCart(plant, undefined, potStyle, extra);
-            setInspectedPlant(null);
-            setCartOpen(true);
-          }}
-          onAddToGarden={(p) => handleAddToGarden(p)}
-          onInspectPlant={(p) => setInspectedPlant(p)}
-        />
-      )}
-
-      {/* Slide-Over Cart Drawer */}
-      <CartDrawer
-        open={cartOpen}
-        isNight={isNight}
-        potBounce={potBounce}
-        cart={cart}
-        saved={saved}
-        user={user}
-        orders={orders}
-        onClose={() => setCartOpen(false)}
-        onUpdateQty={(plantId, potStyle, delta) => {
-          let updated: CartItem | null = null;
-          setCart((prev) =>
-            prev
-              .map((item) => {
-                if (item.plantId === plantId && item.potStyle === potStyle) {
-                  const nextQty = item.quantity + delta;
-                  updated = nextQty > 0 ? { ...item, quantity: Math.min(50, nextQty) } : null;
-                  return { ...item, quantity: nextQty };
+          {/* Slide-Over Cart Drawer */}
+          <CartDrawer
+            open={cartOpen}
+            isNight={isNight}
+            potBounce={potBounce}
+            cart={cart}
+            saved={saved}
+            user={user}
+            orders={orders}
+            catalogPlants={effectivePlants}
+            coupons={liveCoupons}
+            onClose={() => setCartOpen(false)}
+            onUpdateQty={(plantId, potStyle, delta, plantSize = 'Medium') => {
+              let updated: CartItem | null = null;
+              setCart((prev) =>
+                prev
+                  .map((item) => {
+                    if (item.plantId === plantId && item.potStyle === potStyle && (item.plantSize || 'Medium') === plantSize) {
+                      const nextQty = item.quantity + delta;
+                      updated = nextQty > 0 ? { ...item, quantity: Math.min(50, nextQty) } : null;
+                      return { ...item, quantity: nextQty };
+                    }
+                    return item;
+                  })
+                  .filter((item) => item.quantity > 0),
+              );
+              if (firebaseUser) {
+                if (updated) {
+                  void syncCartItem(firebaseUser.uid, updated).catch((err) =>
+                    handleSyncError('cart_qty_sync', err, 'Updated locally — cloud cart sync failed.'),
+                  );
+                } else {
+                  void deleteCartItem(firebaseUser.uid, plantId, potStyle).catch((err) =>
+                    handleSyncError('cart_del_sync', err, 'Removed locally — cloud delete failed.'),
+                  );
                 }
-                return item;
-              })
-              .filter((item) => item.quantity > 0),
-          );
-          if (firebaseUser) {
-            if (updated) {
-              void syncCartItem(firebaseUser.uid, updated).catch((err) =>
-                handleSyncError('cart_qty_sync', err, 'Updated locally — cloud cart sync failed.'),
-              );
-            } else {
-              void deleteCartItem(firebaseUser.uid, plantId, potStyle).catch((err) =>
-                handleSyncError('cart_del_sync', err, 'Removed locally — cloud delete failed.'),
-              );
-            }
-          }
-        }}
-        onRemoveItem={(plantId, potStyle) => {
-          setCart((prev) => prev.filter((i) => !(i.plantId === plantId && i.potStyle === potStyle)));
-          if (firebaseUser) {
-            void deleteCartItem(firebaseUser.uid, plantId, potStyle).catch((err) =>
-              handleSyncError('cart_del_sync', err, 'Removed locally — cloud delete failed.'),
-            );
-          }
-        }}
-        onSaveForLater={(item) => {
-          setCart((prev) =>
-            prev.filter((i) => !(i.plantId === item.plantId && i.potStyle === item.potStyle)),
-          );
-          setSaved((prev) =>
-            prev.some((s) => s.plantId === item.plantId && s.potStyle === item.potStyle)
-              ? prev
-              : [{ plantId: item.plantId, potStyle: item.potStyle }, ...prev],
-          );
-          if (firebaseUser) {
-            void deleteCartItem(firebaseUser.uid, item.plantId, item.potStyle).catch((err) =>
-              handleSyncError('save_later_del_sync', err),
-            );
-            void syncSavedItem(firebaseUser.uid, { plantId: item.plantId, potStyle: item.potStyle }).catch((err) =>
-              handleSyncError('save_later_add_sync', err, 'Saved locally — cloud sync failed.'),
-            );
-          }
-          flashToast('Saved for later!');
-        }}
-        onMoveToCart={(sItem) => {
-          const p = PLANTS.find((x) => x.id === sItem.plantId);
-          if (p) handleAddToCart(p, undefined, sItem.potStyle, 0);
-          setSaved((prev) =>
-            prev.filter((s) => !(s.plantId === sItem.plantId && s.potStyle === sItem.potStyle)),
-          );
-          if (firebaseUser) {
-            void deleteSavedItem(firebaseUser.uid, sItem.plantId, sItem.potStyle).catch((err) =>
-              handleSyncError('saved_del_sync', err),
-            );
-          }
-        }}
-        onRemoveSaved={(sItem) => {
-          setSaved((prev) =>
-            prev.filter((s) => !(s.plantId === sItem.plantId && s.potStyle === sItem.potStyle)),
-          );
-          if (firebaseUser) {
-            void deleteSavedItem(firebaseUser.uid, sItem.plantId, sItem.potStyle).catch((err) =>
-              handleSyncError('saved_del_sync', err),
-            );
-          }
-        }}
-        onLogin={setUser}
-        onGoogleSignIn={handleGoogleSignIn}
-        onOpenAuth={(tab) => {
-          setAuthModalTab(tab || 'login');
-          setAuthModalOpen(true);
-        }}
-        onOpenProfile={() => {
-          setCartOpen(false);
-          setProfileOpen(true);
-        }}
-        defaultAddress={addresses.find((a) => a.isDefault) ?? addresses[0] ?? null}
-        authBusy={authBusy}
-        isCloudSignedIn={Boolean(firebaseUser)}
-        isEmailVerified={Boolean(firebaseUser?.emailVerified)}
-        onLogout={() => {
-          if (firebaseUser) void signOutUser();
-          setUser(null);
-        }}
-        onPlaceOrder={(order) => {
-          spawnConfetti(window.innerWidth * 0.72, window.innerHeight * 0.3);
-          const itemsSummary = order.items
-            .map((i) => {
-              const p = PLANTS.find((x) => x.id === i.plantId);
-              return `${p?.name || i.plantId} ×${i.quantity}`;
-            })
-            .join(', ')
-            .slice(0, 400);
-          const enriched: Order = {
-            ...order,
-            itemsCount: order.items.reduce((s, i) => s + i.quantity, 0),
-            itemsSummary,
-          };
-          const previousCart = [...cart];
-          setOrders((prev) => [enriched, ...prev]);
-          setCart([]);
-          const notif: UserNotification = {
-            id: generateShortCode('NTF', 10),
-            title: `Order ${order.id} placed (demo mode)`,
-            body: `${itemsSummary} · ${order.paymentMethod}. Track your seed order inside Cart or Profile.`,
-            type: 'order',
-            read: false,
-            createdAt: new Date().toISOString(),
-          };
-          setNotifications((prev) => [notif, ...prev]);
-          if (firebaseUser && firebaseUser.emailVerified) {
-            void placeOrderCloud(firebaseUser.uid, enriched, itemsSummary, previousCart).catch((err) =>
-              handleSyncError('order_cloud_sync', err, 'Order saved locally — cloud sync failed. Check connection.'),
-            );
-            void syncNotificationCloud(firebaseUser.uid, notif).catch((err) =>
-              handleSyncError('order_notif_sync', err),
-            );
-          }
-          flashToast(`Order ${order.id} planted!`);
-        }}
-        onViewInvoice={(o) => setInvoiceOrder(o)}
-      />
-
-      {/* Real Auth Modal (Email/Password + Google + Verification + Reset) */}
-      <AuthModal
-        open={authModalOpen}
-        initialTab={authModalTab}
-        onClose={() => setAuthModalOpen(false)}
-        onSuccess={(msg) => flashToast(msg)}
-      />
-
-      {/* Account & Profile Panel */}
-      <ProfileSection
-        open={profileOpen}
-        userProfile={user}
-        addresses={addresses}
-        orders={orders}
-        notifications={notifications}
-        wishlistCount={wishlist.length}
-        gardenCount={garden.length}
-        onClose={() => setProfileOpen(false)}
-        onSaveProfile={async (next) => {
-          if (!firebaseUser) return { ok: false, error: 'Not signed in.' };
-          const authRes = await updateUserDisplayProfile(next.name, next.photoUrl);
-          if (!authRes.ok) return authRes;
-          const updated: DemoUser = {
-            name: next.name,
-            email: firebaseUser.email || user?.email || 'user@planetbloom.in',
-            city: next.city,
-            photoUrl: next.photoUrl,
-          };
-          setUser(updated);
-          if (firebaseUser.emailVerified) {
-            try {
-              await saveUserProfileDetails(firebaseUser.uid, {
-                displayName: updated.name,
-                email: updated.email,
-                city: updated.city,
-                photoUrl: updated.photoUrl || '',
-              });
-            } catch {
-              return { ok: false, error: 'Auth profile updated, but cloud profile sync failed.' };
-            }
-          }
-          flashToast('Profile updated!');
-          return { ok: true };
-        }}
-        onSaveAddress={async (addr, editId) => {
-          const isNew = !editId;
-          const id = editId || generateShortCode('ADR', 10);
-          const nextAddr: SavedAddress = { ...addr, id, updatedAt: new Date().toISOString() };
-          let affectedPrevDefaults: SavedAddress[] = [];
-          setAddresses((prev) => {
-            if (nextAddr.isDefault) {
-              affectedPrevDefaults = prev.filter((a) => a.isDefault && a.id !== id).map((a) => ({ ...a, isDefault: false }));
-            }
-            const cleaned = prev.map((a) => (nextAddr.isDefault && a.id !== id ? { ...a, isDefault: false } : a));
-            return isNew ? [nextAddr, ...cleaned] : cleaned.map((a) => (a.id === id ? nextAddr : a));
-          });
-          if (firebaseUser?.emailVerified) {
-            await syncAddressCloud(firebaseUser.uid, nextAddr, isNew).catch((err) =>
-              handleSyncError('address_save_sync', err, 'Address saved locally — cloud sync failed.'),
-            );
-            for (const prevDef of affectedPrevDefaults) {
-              await syncAddressCloud(firebaseUser.uid, prevDef, false).catch((err) =>
-                handleSyncError('address_default_reset_sync', err),
-              );
-            }
-          }
-          flashToast(isNew ? 'Address saved!' : 'Address updated!');
-        }}
-        onDeleteAddress={async (id) => {
-          setAddresses((prev) => prev.filter((a) => a.id !== id));
-          if (firebaseUser?.emailVerified) {
-            await deleteAddressCloud(firebaseUser.uid, id).catch((err) =>
-              handleSyncError('address_delete_sync', err, 'Deleted locally — cloud delete failed.'),
-            );
-          }
-          flashToast('Address deleted.');
-        }}
-        onSetDefaultAddress={async (id) => {
-          let updatedList: SavedAddress[] = [];
-          setAddresses((prev) => {
-            updatedList = prev.map((a) => ({ ...a, isDefault: a.id === id }));
-            return updatedList;
-          });
-          if (firebaseUser?.emailVerified) {
-            for (const a of updatedList) {
-              await syncAddressCloud(firebaseUser.uid, a, false).catch((err) =>
-                handleSyncError('address_default_sync', err, 'Default updated locally — cloud sync failed.'),
-              );
-            }
-          }
-          flashToast('Default checkout address updated!');
-        }}
-        onMarkNotificationRead={async (id) => {
-          setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
-          if (firebaseUser?.emailVerified) {
-            await markNotificationReadCloud(firebaseUser.uid, id).catch((err) =>
-              handleSyncError('notif_read_sync', err),
-            );
-          }
-        }}
-        onClearNotifications={async () => {
-          const prevIds = notifications.map((n) => n.id);
-          setNotifications([]);
-          if (firebaseUser?.emailVerified) {
-            for (const nid of prevIds) {
-              await deleteNotificationCloud(firebaseUser.uid, nid).catch((err) =>
-                handleSyncError('notif_clear_sync', err),
-              );
-            }
-          }
-        }}
-        onOpenCartTracker={() => setCartOpen(true)}
-        onOpenWishlist={() => handleOpenWindow('wishlist')}
-        onJumpToGarden={() => handleNavigate('care')}
-        onDeleteAccountFlow={async (currentPassword) => {
-          if (!firebaseUser) return { ok: false, error: 'Not signed in.' };
-          const reauth = await reauthenticateCurrentUser(currentPassword);
-          if (!reauth.ok) return reauth;
-          const uid = firebaseUser.uid;
-          await deleteAllUserCloudData(uid);
-          const del = await deleteCurrentAccount();
-          if (!del.ok) return del;
-          setUser(null);
-          setAddresses([]);
-          setNotifications([]);
-          setOrders([]);
-          setCart([]);
-          setSaved([]);
-          setWishlist([]);
-          setTickets([]);
-          setGarden(STARTER_GARDEN);
-          setReminders(STARTER_REMINDERS);
-          flashToast('Account permanently deleted.');
-          return { ok: true };
-        }}
-        onSignedOut={() => {
-          setUser(null);
-          setReturns([]);
-          setAdminOpen(false);
-          flashToast('Signed out.');
-        }}
-        onFlash={flashToast}
-        isAdmin={isAdmin}
-        onOpenAdmin={() => setAdminOpen(true)}
-        returns={returns}
-        onViewInvoice={(o) => setInvoiceOrder(o)}
-        onRequestReturn={async (orderCode, reason, details) => {
-          const req: ReturnRequest = {
-            id: generateShortCode('RET', 10),
-            userId: firebaseUser?.uid,
-            orderCode,
-            reason,
-            details,
-            status: 'Requested',
-            createdAt: new Date().toISOString(),
-          };
-          setReturns((prev) => [req, ...prev]);
-          if (firebaseUser?.emailVerified) {
-            try {
-              await createReturnRequestCloud(firebaseUser.uid, req);
-            } catch {
-              flashToast('Return saved locally — cloud sync will retry.');
-              return;
-            }
-          }
-          flashToast(`Return request submitted for ${orderCode}.`);
-        }}
-      />
-
-      {/* Admin Console (strictly gated by verified admin email + Firestore rules) */}
-      {isAdmin && (
-        <AdminPanel
-          open={adminOpen}
-          overrides={catalogOverrides}
-          feedbacks={feedbacks}
-          onClose={() => setAdminOpen(false)}
-          onOverrideSaved={(ov) =>
-            setCatalogOverrides((prev) => ({ ...prev, [ov.plantId]: ov }))
-          }
-          onFeedbackDeleted={(id) =>
-            setFeedbacks((prev) => prev.filter((f) => f.id !== id))
-          }
-          onViewInvoice={(o) => setInvoiceOrder(o)}
-          onFlash={flashToast}
-        />
-      )}
-
-      {/* Safe In-App Invoice Viewer & HTML Downloader */}
-      <InvoiceModal
-        order={invoiceOrder}
-        onClose={() => setInvoiceOrder(null)}
-        onEmailOrder={(ord) => {
-          setInvoiceOrder(null);
-          setGmailPreset({
-            to: firebaseUser?.email || user?.email || '',
-            subject: `Planet Bloom Order Receipt · ${ord.id}`,
-            body: [
-              `Hello ${ord.address.fullName},`,
-              '',
-              `Thank you for adopting plants from Planet Bloom!`,
-              `Order ID: ${ord.id}`,
-              `Items: ${ord.itemsSummary || `${ord.itemsCount ?? ord.items.length} item(s)`}`,
-              `Grand Total: ₹${ord.total} (${ord.paymentMethod})`,
-              `Shipping To: ${ord.address.street}, ${ord.address.city} - ${ord.address.pincode}`,
-              '',
-              `Warm regards,`,
-              `Planet Bloom · QQQP+78F Raghurampur, West Bengal`,
-            ].join('\n'),
-            category: 'order_receipt',
-          });
-          setGmailOpen(true);
-        }}
-      />
-
-      {/* Gmail Workspace & Botanical Care Journal Drawer */}
-      <GmailWorkspaceDrawer
-        open={gmailOpen}
-        onClose={() => setGmailOpen(false)}
-        composePreset={gmailPreset}
-        onClearPreset={() => setGmailPreset(null)}
-        onFlash={flashToast}
-      />
-
-      {/* Draggable Retro Desktop Pop-Up Windows */}
-      {(Object.keys(windows) as WindowId[]).map((id) => {
-        const win = windows[id];
-        return (
-          <DraggableWindow
-            key={id}
-            win={win}
-            onFocus={(wid) => {
-              zCounterRef.current += 1;
-              setWindows((prev) => ({
-                ...prev,
-                [wid]: { ...prev[wid], z: zCounterRef.current },
-              }));
+              }
             }}
-            onClose={(wid) =>
-              setWindows((prev) => ({ ...prev, [wid]: { ...prev[wid], isOpen: false } }))
-            }
-            onMinimize={(wid) =>
-              setWindows((prev) => ({ ...prev, [wid]: { ...prev[wid], minimized: true } }))
-            }
-            onMove={(wid, x, y) =>
-              setWindows((prev) => ({ ...prev, [wid]: { ...prev[wid], x, y } }))
-            }
-          >
-            {id === 'wishlist' && (
-              <WishlistWindowBody
-                wishlistIds={wishlist}
-                isNight={isNight}
-                onRemove={handleToggleWishlist}
-                onAddToCart={(plant, e) => handleAddToCart(plant, e)}
-              />
-            )}
-            {id === 'orders' && <OrdersWindowBody orders={orders} />}
-            {id === 'minigame' && <DewdropMiniGame />}
-            {id === 'stickers' && <StickersWindowBody />}
-          </DraggableWindow>
-        );
-      })}
+            onRemoveItem={(plantId, potStyle, plantSize = 'Medium') => {
+              setCart((prev) =>
+                prev.filter(
+                  (i) => !(i.plantId === plantId && i.potStyle === potStyle && (i.plantSize || 'Medium') === plantSize),
+                ),
+              );
+              if (firebaseUser) {
+                void deleteCartItem(firebaseUser.uid, plantId, potStyle).catch((err) =>
+                  handleSyncError('cart_del_sync', err, 'Removed locally — cloud delete failed.'),
+                );
+              }
+            }}
+            onSaveForLater={(item) => {
+              const targetSize = item.plantSize || 'Medium';
+              setCart((prev) =>
+                prev.filter(
+                  (i) => !(i.plantId === item.plantId && i.potStyle === item.potStyle && (i.plantSize || 'Medium') === targetSize),
+                ),
+              );
+              setSaved((prev) =>
+                prev.some((s) => s.plantId === item.plantId && s.potStyle === item.potStyle)
+                  ? prev
+                  : [{ plantId: item.plantId, potStyle: item.potStyle, plantSize: targetSize }, ...prev],
+              );
+              if (firebaseUser) {
+                void deleteCartItem(firebaseUser.uid, item.plantId, item.potStyle).catch((err) =>
+                  handleSyncError('save_later_del_sync', err),
+                );
+                void syncSavedItem(firebaseUser.uid, { plantId: item.plantId, potStyle: item.potStyle }).catch((err) =>
+                  handleSyncError('save_later_add_sync', err, 'Saved locally — cloud sync failed.'),
+                );
+              }
+              flashToast('Saved for later!');
+            }}
+            onMoveToCart={(sItem) => {
+              const p = effectivePlants.find((x) => x.id === sItem.plantId) ?? PLANTS.find((x) => x.id === sItem.plantId);
+              if (p) handleAddToCart(p, undefined, sItem.potStyle, 0, sItem.plantSize || 'Medium');
+              setSaved((prev) =>
+                prev.filter((s) => !(s.plantId === sItem.plantId && s.potStyle === sItem.potStyle)),
+              );
+              if (firebaseUser) {
+                void deleteSavedItem(firebaseUser.uid, sItem.plantId, sItem.potStyle).catch((err) =>
+                  handleSyncError('saved_del_sync', err),
+                );
+              }
+            }}
+            onRemoveSaved={(sItem) => {
+              setSaved((prev) =>
+                prev.filter((s) => !(s.plantId === sItem.plantId && s.potStyle === sItem.potStyle)),
+              );
+              if (firebaseUser) {
+                void deleteSavedItem(firebaseUser.uid, sItem.plantId, sItem.potStyle).catch((err) =>
+                  handleSyncError('saved_del_sync', err),
+                );
+              }
+            }}
+            onLogin={setUser}
+            onGoogleSignIn={handleGoogleSignIn}
+            onOpenAuth={(tab) => {
+              closeAllOverlays();
+              setAuthModalTab(tab || 'login');
+              setAuthModalOpen(true);
+            }}
+            onOpenProfile={() => {
+              closeAllOverlays();
+              setProfileInitialTab('profile');
+              setProfileOpen(true);
+            }}
+            defaultAddress={addresses.find((a) => a.isDefault) ?? addresses[0] ?? null}
+            authBusy={authBusy}
+            isCloudSignedIn={Boolean(firebaseUser)}
+            isEmailVerified={Boolean(firebaseUser?.emailVerified)}
+            onLogout={() => {
+              if (firebaseUser) void signOutUser();
+              setUser(null);
+            }}
+            onPlaceOrder={(order) => {
+              spawnConfetti(window.innerWidth * 0.72, window.innerHeight * 0.3);
+              const itemsSummary = order.items
+                .map((i) => {
+                  const p = effectivePlants.find((x) => x.id === i.plantId) ?? PLANTS.find((x) => x.id === i.plantId);
+                  return `${p?.name || i.plantId} (${i.plantSize || 'Medium'}) ×${i.quantity}`;
+                })
+                .join(', ')
+                .slice(0, 400);
+              const enriched: Order = {
+                ...order,
+                itemsCount: order.items.reduce((s, i) => s + i.quantity, 0),
+                itemsSummary,
+              };
+              const previousCart = [...cart];
+              setOrders((prev) => [enriched, ...prev]);
+              setCart([]);
+              void refreshServerCatalog();
+              const notif: UserNotification = {
+                id: generateShortCode('NTF', 10),
+                title: `Order ${order.id} placed`,
+                body: `${itemsSummary} · ${order.paymentMethod}. Track your seed order inside Cart or Profile.`,
+                type: 'order',
+                read: false,
+                createdAt: new Date().toISOString(),
+              };
+              setNotifications((prev) => [notif, ...prev]);
+              if (firebaseUser && (firebaseUser.emailVerified || firebaseUser.phoneNumber)) {
+                void placeOrderCloud(firebaseUser.uid, enriched, itemsSummary, previousCart).catch((err) =>
+                  handleSyncError('order_cloud_sync', err, 'Order saved to server & locally — cloud sync retry pending.'),
+                );
+                void syncNotificationCloud(firebaseUser.uid, notif).catch((err) =>
+                  handleSyncError('order_notif_sync', err),
+                );
+              }
+              trackAnalyticsEvent('purchase', { transaction_id: order.id, value: order.total, currency: 'INR' });
+              flashToast(`Order ${order.id} planted!`);
+            }}
+            onCancelOrder={handleCancelOrderState}
+            onViewInvoice={(o) => {
+              closeAllOverlays();
+              setInvoiceOrder(o);
+            }}
+          />
 
-      {/* Floating Help Chat, Back-to-Top, Floating Contact & Cookie Consent */}
-      <FloatingContactMenu onJumpToSupport={() => handleNavigate('feedback')} />
-      <BackToTopButton />
-      <ChatHelper />
-      <CookieConsentBanner onOpenPrivacy={() => setPrivacyOpen(true)} />
-      <PrivacyPolicyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+          {/* Auth Modal (Phone OTP + Email/Password + Google) */}
+          <AuthModal
+            open={authModalOpen}
+            initialTab={authModalTab}
+            onClose={() => setAuthModalOpen(false)}
+            onSuccess={(msg) => flashToast(msg)}
+          />
 
-      {/* Separate Slide-Out Hamburger Navigation Menu */}
-      <HamburgerMenu
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        isNight={isNight}
-        onToggleTheme={() => setIsNight((n) => !n)}
-        cartCount={cartCount}
-        wishlistCount={wishlist.length}
-        dueReminders={dueReminders}
-        unreadNotifications={notifications.filter((n) => !n.read).length}
-        user={user}
-        isSignedIn={Boolean(firebaseUser)}
-        isAdmin={isAdmin}
-        onOpenAuth={() => {
-          setAuthModalTab('login');
-          setAuthModalOpen(true);
-        }}
-        onOpenProfile={() => setProfileOpen(true)}
-        onOpenAdmin={() => setAdminOpen(true)}
-        onOpenCart={() => setCartOpen(true)}
-        onOpenProducts={() => {
-          setActiveCategory('All');
-          handleNavigate('shop');
-        }}
-        onOpenSale={() => {
-          setActiveCategory('Seasonal Offers');
-          handleNavigate('shop');
-        }}
-        onNavigate={handleNavigate}
-        onFocusSearch={handleFocusSearch}
-        onOpenWindow={handleOpenWindow}
-        onOpenGmail={() => setGmailOpen(true)}
-      />
+          {/* Account & Profile Panel */}
+          <ProfileSection
+            open={profileOpen}
+            initialTab={profileInitialTab}
+            userProfile={user}
+            addresses={addresses}
+            orders={orders}
+            notifications={notifications}
+            wishlistCount={wishlist.length}
+            gardenCount={garden.length}
+            onClose={() => setProfileOpen(false)}
+            onSaveProfile={async (next) => {
+              if (!firebaseUser) return { ok: false, error: 'Not signed in.' };
+              const authRes = await updateUserDisplayProfile(next.name, next.photoUrl);
+              if (!authRes.ok) return authRes;
+              const updated: DemoUser = {
+                name: next.name,
+                email: firebaseUser.email || user?.email || 'member@planetbloom.in',
+                city: next.city,
+                phone: user?.phone,
+                photoUrl: next.photoUrl,
+              };
+              setUser(updated);
+              if (firebaseUser.emailVerified) {
+                try {
+                  await saveUserProfileDetails(firebaseUser.uid, {
+                    displayName: updated.name,
+                    email: updated.email,
+                    city: updated.city,
+                    photoUrl: updated.photoUrl || '',
+                  });
+                } catch {
+                  return { ok: false, error: 'Auth profile updated, but cloud profile sync failed.' };
+                }
+              }
+              flashToast('Profile updated!');
+              return { ok: true };
+            }}
+            onSaveAddress={async (addr, editId) => {
+              const isNew = !editId;
+              const id = editId || generateShortCode('ADR', 10);
+              const nextAddr: SavedAddress = { ...addr, id, updatedAt: new Date().toISOString() };
+              let affectedPrevDefaults: SavedAddress[] = [];
+              setAddresses((prev) => {
+                if (nextAddr.isDefault) {
+                  affectedPrevDefaults = prev.filter((a) => a.isDefault && a.id !== id).map((a) => ({ ...a, isDefault: false }));
+                }
+                const cleaned = prev.map((a) => (nextAddr.isDefault && a.id !== id ? { ...a, isDefault: false } : a));
+                return isNew ? [nextAddr, ...cleaned] : cleaned.map((a) => (a.id === id ? nextAddr : a));
+              });
+              if (firebaseUser?.emailVerified) {
+                await syncAddressCloud(firebaseUser.uid, nextAddr, isNew).catch((err) =>
+                  handleSyncError('address_save_sync', err, 'Address saved locally — cloud sync failed.'),
+                );
+                for (const prevDef of affectedPrevDefaults) {
+                  await syncAddressCloud(firebaseUser.uid, prevDef, false).catch((err) =>
+                    handleSyncError('address_default_reset_sync', err),
+                  );
+                }
+              }
+              flashToast(isNew ? 'Address saved!' : 'Address updated!');
+            }}
+            onDeleteAddress={async (id) => {
+              setAddresses((prev) => prev.filter((a) => a.id !== id));
+              if (firebaseUser?.emailVerified) {
+                await deleteAddressCloud(firebaseUser.uid, id).catch((err) =>
+                  handleSyncError('address_delete_sync', err, 'Deleted locally — cloud delete failed.'),
+                );
+              }
+              flashToast('Address deleted.');
+            }}
+            onSetDefaultAddress={async (id) => {
+              let updatedList: SavedAddress[] = [];
+              setAddresses((prev) => {
+                updatedList = prev.map((a) => ({ ...a, isDefault: a.id === id }));
+                return updatedList;
+              });
+              if (firebaseUser?.emailVerified) {
+                for (const a of updatedList) {
+                  await syncAddressCloud(firebaseUser.uid, a, false).catch((err) =>
+                    handleSyncError('address_default_sync', err, 'Default updated locally — cloud sync failed.'),
+                  );
+                }
+              }
+              flashToast('Default checkout address updated!');
+            }}
+            onMarkNotificationRead={async (id) => {
+              setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+              if (firebaseUser?.emailVerified) {
+                await markNotificationReadCloud(firebaseUser.uid, id).catch((err) =>
+                  handleSyncError('notif_read_sync', err),
+                );
+              }
+            }}
+            onClearNotifications={async () => {
+              const prevIds = notifications.map((n) => n.id);
+              setNotifications([]);
+              if (firebaseUser?.emailVerified) {
+                for (const nid of prevIds) {
+                  await deleteNotificationCloud(firebaseUser.uid, nid).catch((err) =>
+                    handleSyncError('notif_clear_sync', err),
+                  );
+                }
+              }
+            }}
+            onOpenCartTracker={() => {
+              closeAllOverlays();
+              setCartOpen(true);
+            }}
+            onOpenWishlist={() => {
+              closeAllOverlays();
+              handleOpenWindow('wishlist');
+            }}
+            onJumpToGarden={() => {
+              closeAllOverlays();
+              handleNavigate('care');
+            }}
+            onDeleteAccountFlow={async (currentPassword) => {
+              if (!firebaseUser) return { ok: false, error: 'Not signed in.' };
+              const reauth = await reauthenticateCurrentUser(currentPassword);
+              if (!reauth.ok) return reauth;
+              const uid = firebaseUser.uid;
+              await deleteAllUserCloudData(uid);
+              const del = await deleteCurrentAccount();
+              if (!del.ok) return del;
+              setUser(null);
+              setAddresses([]);
+              setNotifications([]);
+              setOrders([]);
+              setCart([]);
+              setSaved([]);
+              setWishlist([]);
+              setTickets([]);
+              setGarden(STARTER_GARDEN);
+              setReminders(STARTER_REMINDERS);
+              flashToast('Account permanently deleted.');
+              return { ok: true };
+            }}
+            onSignedOut={() => {
+              setUser(null);
+              setReturns([]);
+              setAdminOpen(false);
+              flashToast('Signed out.');
+            }}
+            onFlash={flashToast}
+            isAdmin={isAdmin}
+            onOpenAdmin={() => {
+              closeAllOverlays();
+              setAdminOpen(true);
+            }}
+            returns={returns}
+            onViewInvoice={(o) => {
+              closeAllOverlays();
+              setInvoiceOrder(o);
+            }}
+            onCancelOrder={handleCancelOrderState}
+            onRequestReturn={async (orderCode, reason, details, photoUrl, resolutionType) => {
+              const req: ReturnRequest = {
+                id: generateShortCode('RET', 10),
+                userId: firebaseUser?.uid,
+                orderCode,
+                resolutionType,
+                reason,
+                details,
+                photoUrl,
+                status: 'Requested',
+                createdAt: new Date().toISOString(),
+              };
+              setReturns((prev) => [req, ...prev]);
+              if (firebaseUser?.emailVerified) {
+                try {
+                  await createReturnRequestCloud(firebaseUser.uid, req);
+                } catch {
+                  flashToast('Return saved on server & locally.');
+                  return;
+                }
+              }
+              flashToast(`Claim submitted for ${orderCode}.`);
+            }}
+          />
 
-      {/* Retro 90s × Gen Z Fixed Bottom Taskbar */}
-      <RetroTaskbar
-        isNight={isNight}
-        onToggleTheme={() => setIsNight((n) => !n)}
-        cartCount={cartCount}
-        wishlistCount={wishlist.length}
-        dueReminders={dueReminders}
-        onNavigate={handleNavigate}
-        onOpenProducts={() => {
-          setActiveCategory('All');
-          handleNavigate('shop');
-        }}
-        onOpenSale={() => {
-          setActiveCategory('Seasonal Offers');
-          handleNavigate('shop');
-        }}
-        onOpenCart={() => setCartOpen(true)}
-        onOpenWindow={handleOpenWindow}
-        onFocusSearch={handleFocusSearch}
-      />
+          {/* Admin Console (RBAC via /api/admin/* + Firestore rules) */}
+          {isAdmin && (
+            <AdminPanel
+              open={adminOpen}
+              overrides={catalogOverrides}
+              feedbacks={feedbacks}
+              onClose={() => setAdminOpen(false)}
+              onOverrideSaved={(ov) =>
+                setCatalogOverrides((prev) => ({ ...prev, [ov.plantId]: ov }))
+              }
+              onFeedbackDeleted={(id) =>
+                setFeedbacks((prev) => prev.filter((f) => f.id !== id))
+              }
+              onCatalogChanged={() => void refreshServerCatalog()}
+              onViewInvoice={(o) => {
+                closeAllOverlays();
+                setInvoiceOrder(o);
+              }}
+              onFlash={flashToast}
+            />
+          )}
 
-      {/* Toast notification */}
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-[145] max-w-[calc(100vw-24px)] px-4 py-2 rounded-xl bg-[var(--color-background-inverted)] text-[var(--color-on-accent)] text-xs font-bold shadow-2xl text-center whitespace-normal break-words"
-        >
-          {toast}
-        </div>
-      )}
+          {/* Safe In-App Invoice Viewer & HTML Downloader */}
+          <InvoiceModal
+            order={invoiceOrder}
+            onClose={() => setInvoiceOrder(null)}
+            onEmailOrder={(ord) => {
+              closeAllOverlays();
+              setGmailPreset({
+                to: firebaseUser?.email || user?.email || '',
+                subject: `Planet Bloom Order Receipt · ${ord.id}`,
+                body: [
+                  `Hello ${ord.address.fullName},`,
+                  '',
+                  `Thank you for adopting plants from Planet Bloom!`,
+                  `Order ID: ${ord.id}`,
+                  `Items: ${ord.itemsSummary || `${ord.itemsCount ?? ord.items.length} item(s)`}`,
+                  `Grand Total: ₹${ord.total} (${ord.paymentMethod})`,
+                  `Shipping To: ${ord.address.street}, ${ord.address.city} - ${ord.address.pincode}`,
+                  '',
+                  `Warm regards,`,
+                  `Planet Bloom · ${SITE_CONFIG.address}`,
+                ].join('\n'),
+                category: 'order_receipt',
+              });
+              setGmailOpen(true);
+            }}
+          />
+
+          {/* Gmail Workspace & Botanical Care Journal Drawer */}
+          <GmailWorkspaceDrawer
+            open={gmailOpen}
+            onClose={() => setGmailOpen(false)}
+            composePreset={gmailPreset}
+            onClearPreset={() => setGmailPreset(null)}
+            onFlash={flashToast}
+          />
+
+          {/* Draggable Retro Desktop Pop-Up Windows */}
+          {(Object.keys(windows) as WindowId[]).map((id) => {
+            const win = windows[id];
+            return (
+              <DraggableWindow
+                key={id}
+                win={win}
+                onFocus={(wid) => {
+                  zCounterRef.current += 1;
+                  setWindows((prev) => ({
+                    ...prev,
+                    [wid]: { ...prev[wid], z: zCounterRef.current },
+                  }));
+                }}
+                onClose={(wid) =>
+                  setWindows((prev) => ({ ...prev, [wid]: { ...prev[wid], isOpen: false } }))
+                }
+                onMinimize={(wid) =>
+                  setWindows((prev) => ({ ...prev, [wid]: { ...prev[wid], minimized: true } }))
+                }
+                onMove={(wid, x, y) =>
+                  setWindows((prev) => ({ ...prev, [wid]: { ...prev[wid], x, y } }))
+                }
+              >
+                {id === 'wishlist' && (
+                  <WishlistWindowBody
+                    wishlistIds={wishlist}
+                    isNight={isNight}
+                    onRemove={handleToggleWishlist}
+                    onAddToCart={(plant, e) => handleAddToCart(plant, e)}
+                  />
+                )}
+                {id === 'orders' && <OrdersWindowBody orders={orders} />}
+                {id === 'minigame' && <DewdropMiniGame />}
+                {id === 'stickers' && <StickersWindowBody />}
+              </DraggableWindow>
+            );
+          })}
+
+          {/* Floating Help Chat, Back-to-Top, Floating Contact & Cookie Consent */}
+          <FloatingContactMenu
+            onJumpToSupport={() => handleNavigate('feedback')}
+            onOpenPolicy={(tab) => openPolicy(tab)}
+          />
+          <BackToTopButton />
+          <ChatHelper />
+          <CookieConsentBanner onOpenPolicy={(tab) => openPolicy(tab)} />
+
+          {/* Unified Legal, Policies & Grievance Desk Modal */}
+          <PolicyHubModal
+            open={policyModalTab !== null}
+            initialTab={policyModalTab ?? 'faq'}
+            onClose={() => setPolicyModalTab(null)}
+            onJumpToProfileSecurity={() => {
+              closeAllOverlays();
+              setProfileInitialTab('security');
+              setProfileOpen(true);
+            }}
+          />
+
+          {/* Separate Slide-Out Hamburger Navigation Menu */}
+          <HamburgerMenu
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            isNight={isNight}
+            onToggleTheme={() => setIsNight((n) => !n)}
+            cartCount={cartCount}
+            wishlistCount={wishlist.length}
+            dueReminders={dueReminders}
+            unreadNotifications={notifications.filter((n) => !n.read).length}
+            user={user}
+            isSignedIn={Boolean(firebaseUser)}
+            isAdmin={isAdmin}
+            onOpenAuth={() => {
+              closeAllOverlays();
+              setAuthModalTab('login');
+              setAuthModalOpen(true);
+            }}
+            onOpenProfile={() => {
+              closeAllOverlays();
+              setProfileInitialTab('profile');
+              setProfileOpen(true);
+            }}
+            onOpenAdmin={() => {
+              closeAllOverlays();
+              setAdminOpen(true);
+            }}
+            onOpenCart={() => {
+              closeAllOverlays();
+              setCartOpen(true);
+            }}
+            onOpenProducts={() => {
+              setActiveCategory('All');
+              handleNavigate('shop');
+            }}
+            onOpenSale={() => {
+              setActiveCategory('Seasonal Offers');
+              handleNavigate('shop');
+            }}
+            onNavigate={handleNavigate}
+            onFocusSearch={handleFocusSearch}
+            onOpenWindow={handleOpenWindow}
+            onOpenGmail={() => {
+              closeAllOverlays();
+              setGmailOpen(true);
+            }}
+          />
+
+          {/* Fixed Bottom Taskbar */}
+          <RetroTaskbar
+            isNight={isNight}
+            onToggleTheme={() => setIsNight((n) => !n)}
+            cartCount={cartCount}
+            wishlistCount={wishlist.length}
+            dueReminders={dueReminders}
+            onNavigate={handleNavigate}
+            onOpenProducts={() => {
+              setActiveCategory('All');
+              handleNavigate('shop');
+            }}
+            onOpenSale={() => {
+              setActiveCategory('Seasonal Offers');
+              handleNavigate('shop');
+            }}
+            onOpenCart={() => {
+              closeAllOverlays();
+              setCartOpen(true);
+            }}
+            onOpenWindow={handleOpenWindow}
+            onFocusSearch={handleFocusSearch}
+          />
+
+          {/* Toast notification */}
+          {toast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="fixed top-20 left-1/2 -translate-x-1/2 z-[145] max-w-[calc(100vw-24px)] px-4 py-2 rounded-xl bg-[var(--color-background-inverted)] text-[var(--color-on-accent)] text-xs font-bold shadow-2xl text-center whitespace-normal break-words"
+            >
+              {toast}
+            </div>
+          )}
         </div>
       </LayerProvider>
     </Theme>

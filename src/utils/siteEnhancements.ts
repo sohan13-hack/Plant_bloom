@@ -1,15 +1,18 @@
 export const SITE_CONFIG = {
   brand: 'Planet Bloom',
+  founder: 'Sohan Jana',
   siteUrl: 'https://plant-bloom.sohanjana2013.workers.dev',
-  address: 'QQQP+78F Raghurampur, West Bengal, India',
+  address: 'QQQP+78F Raghurampur, Paschim Medinipur, West Bengal 721101, India',
   lastUpdated: '27 Dec 2026',
-  // TODO: Provide your real business contact details and analytics ID below.
-  phoneE164: '', // TODO: e.g. '+919876543210' (international format, no spaces)
-  phoneDisplay: '', // TODO: e.g. '+91 98765 43210'
-  whatsappNumber: '', // TODO: e.g. '919876543210' (digits only, with country code)
-  email: '', // TODO: e.g. 'hello@planetbloom.in'
-  analyticsMeasurementId: '', // TODO: e.g. 'G-XXXXXXXXXX' (only loads after cookie acceptance)
-  privacyPolicyUrl: '', // TODO: Replace with hosted privacy policy URL when published
+  // Business contact & compliance details — populate with verified live details before commercial launch
+  legalEntityName: '', // Owner/CA confirm: Proprietor / Registered Firm name
+  gstin: '', // Owner/CA confirm: 15-digit GSTIN or unregistered/composition status
+  phoneE164: '', // Owner confirm: e.g. '+919876543210'
+  phoneDisplay: '', // Owner confirm: e.g. '+91 98765 43210'
+  whatsappNumber: '', // Owner confirm: digits with country code e.g. '919876543210'
+  email: '', // Owner confirm: e.g. 'support@planetbloom.in'
+  analyticsMeasurementId: '', // Owner confirm: GA4 Measurement ID e.g. 'G-XXXXXXXXXX'
+  privacyPolicyUrl: '/#policies',
 };
 
 export type UtmParams = {
@@ -32,6 +35,13 @@ const UTM_STORAGE_KEY = 'pb_utm_session';
 const CONSENT_STORAGE_KEY = 'pb_cookie_consent';
 
 export type CookieConsentChoice = 'accepted' | 'declined' | null;
+
+declare global {
+  interface Window {
+    dataLayer?: unknown[];
+    gtag?: (...args: unknown[]) => void;
+  }
+}
 
 export function captureUtmParams(): UtmParams {
   const existing = getStoredUtmParams();
@@ -106,20 +116,49 @@ export function setCookieConsent(choice: 'accepted' | 'declined'): void {
 }
 
 /**
- * Loads optional analytics scripts ONLY after explicit consent AND once a real
- * analyticsMeasurementId is configured in SITE_CONFIG.
+ * Loads and configures GA4 strictly AFTER explicit cookie consent AND when a real
+ * analyticsMeasurementId (G-...) is configured in SITE_CONFIG.
+ * Includes captured session UTM parameters cleanly without storing cookies beforehand.
  */
 export function loadOptionalAnalytics(choice: CookieConsentChoice): void {
   if (choice !== 'accepted') return;
   const id = SITE_CONFIG.analyticsMeasurementId.trim();
-  if (!id || typeof document === 'undefined') return;
-  if (document.getElementById('pb-ga-script')) return;
+  if (!id || typeof document === 'undefined' || typeof window === 'undefined') return;
 
-  const s = document.createElement('script');
-  s.id = 'pb-ga-script';
-  s.async = true;
-  s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`;
-  document.head.appendChild(s);
+  window.dataLayer = window.dataLayer || [];
+  if (!window.gtag) {
+    window.gtag = function gtag(...args: unknown[]) {
+      window.dataLayer?.push(args);
+    };
+  }
+
+  if (!document.getElementById('pb-ga-script')) {
+    const s = document.createElement('script');
+    s.id = 'pb-ga-script';
+    s.async = true;
+    s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`;
+    document.head.appendChild(s);
+
+    const utm = getStoredUtmParams();
+    window.gtag('js', new Date());
+    window.gtag('config', id, {
+      anonymize_ip: true,
+      page_path: window.location.pathname,
+      ...(utm.utm_source ? { campaign_source: utm.utm_source } : {}),
+      ...(utm.utm_medium ? { campaign_medium: utm.utm_medium } : {}),
+      ...(utm.utm_campaign ? { campaign_name: utm.utm_campaign } : {}),
+    });
+  }
+}
+
+export function trackAnalyticsEvent(
+  eventName: string,
+  params?: Record<string, string | number | boolean>,
+): void {
+  if (typeof window === 'undefined') return;
+  if (getCookieConsent() !== 'accepted') return;
+  if (!SITE_CONFIG.analyticsMeasurementId.trim() || typeof window.gtag !== 'function') return;
+  window.gtag('event', eventName, params || {});
 }
 
 /**

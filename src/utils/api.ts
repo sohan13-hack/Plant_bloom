@@ -342,10 +342,28 @@ export async function checkPincodeApi(
   }
 }
 
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(new Error('Could not read selected image file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export async function uploadClaimPhotoApi(
-  dataUrl: string,
+  input: File | string,
 ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
   try {
+    let dataUrl = '';
+    if (typeof input === 'string') {
+      dataUrl = input;
+    } else {
+      if (input.size > 2.5 * 1024 * 1024) {
+        return { ok: false, error: 'Image must be 2.5 MB or smaller.' };
+      }
+      dataUrl = await readFileAsDataUrl(input);
+    }
     const res = await fetch('/api/uploads/claim', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -366,6 +384,7 @@ export async function submitReturnClaimApi(
     reason: string;
     details: string;
     photoUrl?: string;
+    guestToken?: string;
   },
   idToken?: string | null,
 ): Promise<{ ok: true; claimCode: string } | { ok: false; error: string }> {
@@ -375,8 +394,15 @@ export async function submitReturnClaimApi(
       headers: {
         'Content-Type': 'application/json',
         ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        ...(payload.guestToken ? { 'x-guest-token': payload.guestToken } : {}),
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        orderCode: payload.orderCode,
+        resolutionType: payload.resolutionType,
+        reason: payload.reason,
+        details: payload.details,
+        photoUrl: payload.photoUrl,
+      }),
     });
     const json = (await res.json().catch(() => ({}))) as { claim?: { claimCode: string }; error?: string };
     if (!res.ok || !json.claim) return { ok: false, error: json.error || 'Unable to submit claim.' };

@@ -3,27 +3,29 @@ import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Text } from '@astryxdesign/core/Text';
 import {
   ArrowUp,
+  Check,
   Cookie,
+  Copy,
   Mail,
   MessageSquare,
   Phone,
-  Shield,
   X,
 } from 'lucide-react';
 import {
   CookieConsentChoice,
+  copyTextWithFallback,
   getCookieConsent,
   getStoredUtmParams,
   loadOptionalAnalytics,
   setCookieConsent,
   SITE_CONFIG,
 } from '../utils/siteEnhancements';
+import type { PolicyTab } from './PolicyHubModal';
 
-/** Task 22: Fixed top scroll progress indicator */
+/** Fixed top scroll progress indicator */
 export const ScrollProgressBar: React.FC = () => {
   const [progress, setProgress] = useState(0);
 
@@ -56,7 +58,7 @@ export const ScrollProgressBar: React.FC = () => {
   );
 };
 
-/** Task 21: Scroll-to-top button built with Astryx Button */
+/** Scroll-to-top button built with Astryx Button */
 export const BackToTopButton: React.FC = () => {
   const [visible, setVisible] = useState(false);
 
@@ -90,15 +92,18 @@ export const BackToTopButton: React.FC = () => {
   );
 };
 
-/** Task 23: Floating contact menu (Call / WhatsApp / Email) placed bottom-left above taskbar & cookie dock */
+/** Floating contact menu placed bottom-left above taskbar & cookie dock */
 interface FloatingContactMenuProps {
   onJumpToSupport: () => void;
+  onOpenPolicy: (tab: PolicyTab) => void;
 }
 
 export const FloatingContactMenu: React.FC<FloatingContactMenuProps> = ({
   onJumpToSupport,
+  onOpenPolicy,
 }) => {
   const [open, setOpen] = useState(false);
+  const [copiedAddr, setCopiedAddr] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -133,7 +138,7 @@ export const FloatingContactMenu: React.FC<FloatingContactMenuProps> = ({
           <Card
             elevation="high"
             padding={2}
-            className="w-[min(260px,calc(100vw-24px))] max-h-[60dvh] overflow-y-auto space-y-1.5"
+            className="w-[min(272px,calc(100vw-24px))] max-h-[60dvh] overflow-y-auto space-y-1.5"
           >
             <p className="px-2 pt-0.5 pb-font-pixel text-[9px] tracking-widest text-[var(--pb-ink-muted)]">
               CONTACT NURSERY
@@ -178,15 +183,40 @@ export const FloatingContactMenu: React.FC<FloatingContactMenuProps> = ({
               size="md"
               width="100%"
               icon={<Mail className="w-4 h-4 shrink-0" />}
-              label="Help & Complaints"
+              label="Leaf Message Box"
               onClick={() => {
                 setOpen(false);
                 onJumpToSupport();
               }}
             />
+            <Button
+              variant="secondary"
+              size="sm"
+              width="100%"
+              label="Policies & Grievance Desk"
+              onClick={() => {
+                setOpen(false);
+                onOpenPolicy('grievance');
+              }}
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              width="100%"
+              icon={copiedAddr ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
+              label={copiedAddr ? 'Address copied!' : 'Copy nursery address'}
+              className="justify-start"
+              onClick={async () => {
+                const ok = await copyTextWithFallback(SITE_CONFIG.address);
+                if (ok) {
+                  setCopiedAddr(true);
+                  window.setTimeout(() => setCopiedAddr(false), 2000);
+                }
+              }}
+            />
             {!hasPhone && !hasWhatsapp && !hasEmail && (
-              <Text as="p" type="supporting" size="xsm" color="secondary" className="px-2 pt-1 block">
-                Use the Help &amp; Complaints Desk or Leaf Message Box to reach Sohan Jana.
+              <Text as="p" type="supporting" size="xsm" color="secondary" className="px-2 pt-0.5 block">
+                Live phone/WhatsApp links appear automatically once configured in store settings.
               </Text>
             )}
           </Card>
@@ -208,13 +238,13 @@ export const FloatingContactMenu: React.FC<FloatingContactMenuProps> = ({
   );
 };
 
-/** Task 35: Cookie Consent Banner using Astryx Banner & Button */
+/** Equal-choice Cookie Consent Banner using Astryx Banner & Button */
 interface CookieConsentBannerProps {
-  onOpenPrivacy: () => void;
+  onOpenPolicy: (tab: PolicyTab) => void;
 }
 
 export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
-  onOpenPrivacy,
+  onOpenPolicy,
 }) => {
   const [choice, setChoice] = useState<CookieConsentChoice>(() => getCookieConsent());
 
@@ -224,7 +254,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
       const mobile = window.innerWidth < 640;
       document.documentElement.style.setProperty(
         '--pb-cookie-offset',
-        choice === null ? (mobile ? '118px' : '86px') : '0px',
+        choice === null ? (mobile ? '132px' : '94px') : '0px',
       );
     };
     applyOffset();
@@ -246,23 +276,31 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
     <div
       role="region"
       aria-label="Cookie preferences"
-      className="fixed bottom-[calc(58px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[90] w-[min(680px,calc(100vw-16px))]"
+      className="fixed bottom-[calc(58px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-[90] w-[min(700px,calc(100vw-16px))]"
     >
       <Banner
         status="info"
         container="card"
         elevation="high"
         icon={<Cookie className="w-5 h-5 shrink-0" aria-hidden="true" />}
-        title="Privacy & Storage Preferences"
+        title="Cookie & Privacy Choices"
         description={
           <span>
-            Essential storage saves your cart, wishlist, and theme. Analytics stay off unless accepted.{' '}
+            Essential storage saves your cart and theme. Analytics stay off unless accepted.{' '}
             <button
               type="button"
-              onClick={onOpenPrivacy}
+              onClick={() => onOpenPolicy('privacy')}
               className="underline font-bold cursor-pointer hover:opacity-80"
             >
-              Privacy Policy
+              Privacy
+            </button>{' '}
+            ·{' '}
+            <button
+              type="button"
+              onClick={() => onOpenPolicy('cookie')}
+              className="underline font-bold cursor-pointer hover:opacity-80"
+            >
+              Cookies
             </button>
           </span>
         }
@@ -275,7 +313,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
               onClick={() => choose('declined')}
             />
             <Button
-              variant="primary"
+              variant="secondary"
               size="sm"
               label="Accept"
               onClick={() => choose('accepted')}
@@ -287,56 +325,7 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
   );
 };
 
-/** Real in-app Privacy Policy modal built on Astryx Dialog */
-interface PrivacyPolicyModalProps {
-  open: boolean;
-  onClose: () => void;
-}
-
-export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ open, onClose }) => {
-  return (
-    <Dialog
-      isOpen={open}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-      width="min(520px, calc(100vw - 24px))"
-      padding={0}
-      aria-label="Privacy Policy"
-    >
-      <DialogHeader
-        title="Privacy Policy"
-        subtitle={`Last updated: ${SITE_CONFIG.lastUpdated}`}
-        startContent={<Shield className="w-5 h-5 shrink-0 text-[var(--color-text-accent)]" aria-hidden="true" />}
-        onOpenChange={(next) => {
-          if (!next) onClose();
-        }}
-        hasDivider
-      />
-      <div className="p-5 sm:p-6 space-y-3 text-xs leading-relaxed text-[var(--pb-ink-muted)]">
-        <p>
-          <strong className="text-[var(--pb-ink)]">Essential Storage:</strong> Planet Bloom uses browser{' '}
-          <code>localStorage</code> to remember your cart, wishlist, garden tracker, theme preference, and cookie consent choice.
-        </p>
-        <p>
-          <strong className="text-[var(--pb-ink)]">Cloud Sync (Optional):</strong> If you sign in with Google or email/password, your account details, saved addresses, orders, and garden items are stored securely in Firebase Authentication and Cloud Firestore (<code>asia-southeast1</code>). You can permanently delete your account and cloud records from your Profile security tab at any time.
-        </p>
-        <p>
-          <strong className="text-[var(--pb-ink)]">Analytics &amp; Marketing:</strong> Optional analytics scripts remain blocked until you click Accept on the cookie banner. Campaign UTM tags stay in <code>sessionStorage</code> only for your current visit.
-        </p>
-        <p>
-          <strong className="text-[var(--pb-ink)]">Contact:</strong> {SITE_CONFIG.address}
-          {SITE_CONFIG.email ? ` · ${SITE_CONFIG.email}` : ''}.
-        </p>
-        <div className="pt-2">
-          <Button variant="primary" size="md" width="100%" label="Got it" onClick={onClose} />
-        </div>
-      </div>
-    </Dialog>
-  );
-};
-
-/** Task 32: Accessible Confirmation Modal backed by Astryx AlertDialog */
+/** Accessible Confirmation Modal backed by Astryx AlertDialog */
 interface ConfirmModalProps {
   open: boolean;
   title: string;
@@ -374,7 +363,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   );
 };
 
-/** Task 36: Hidden UTM fields captured from URL into sessionStorage */
+/** Hidden UTM fields captured from URL into sessionStorage */
 export const UtmHiddenInputs: React.FC = () => {
   const utm = getStoredUtmParams();
   return (

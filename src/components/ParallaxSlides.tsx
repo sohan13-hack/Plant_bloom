@@ -8,6 +8,7 @@ import { PlantMedia } from './BotanicalArt';
 
 interface ParallaxSlidesProps {
   isNight: boolean;
+  plants?: Plant[];
   onSelectCategory: (cat: PlantCategory) => void;
   onInspectPlant: (plant: Plant) => void;
   onAddToCart: (plant: Plant, e: React.MouseEvent<HTMLElement>) => void;
@@ -15,6 +16,7 @@ interface ParallaxSlidesProps {
 
 export const ParallaxSlides: React.FC<ParallaxSlidesProps> = ({
   isNight,
+  plants = PLANTS,
   onSelectCategory,
   onInspectPlant,
   onAddToCart,
@@ -26,7 +28,7 @@ export const ParallaxSlides: React.FC<ParallaxSlidesProps> = ({
 
   const slide = FEATURED_SLIDES[activeIndex];
   const featured = slide.featuredPlantIds
-    .map((id) => PLANTS.find((p) => p.id === id))
+    .map((id) => plants.find((p) => p.id === id))
     .filter((p): p is Plant => Boolean(p));
 
   const goNext = () => setActiveIndex((i) => (i + 1) % FEATURED_SLIDES.length);
@@ -234,17 +236,19 @@ export const ParallaxSlides: React.FC<ParallaxSlidesProps> = ({
                   >
                     {plant.name}
                   </button>
-                  <p className="text-xs opacity-75 mt-0.5 tabular-nums text-inherit">
-                    {formatINR(plant.price)} · {plant.discountPct}% off
+                  <p className="text-xs opacity-80 mt-0.5 tabular-nums text-inherit">
+                    {formatINR(plant.price)}
+                    {plant.discountPct > 0 ? ` · ${plant.discountPct}% off` : ` · ${plant.sunlight} sun`}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={(e) => onAddToCart(plant, e)}
-                  className="w-full py-2 rounded-lg text-xs font-bold cursor-pointer transition-opacity hover:opacity-90"
+                  disabled={plant.stock <= 0}
+                  className="w-full py-2 rounded-lg text-xs font-bold cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50"
                   style={{ backgroundColor: slide.accentColor, color: '#112D21' }}
                 >
-                  Add to Cart
+                  {plant.stock <= 0 ? 'Out of Stock' : 'Add to Cart'}
                 </button>
               </div>
             </article>

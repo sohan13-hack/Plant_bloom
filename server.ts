@@ -810,18 +810,19 @@ async function startServer() {
     }
 
     const senderName = safeStr(body.name, 60);
-    const rawMsg = safeMultiline(body.message, 90);
+    const normalizedInput = typeof body.message === 'string' ? body.message.replace(/\r\n/g, '\n').trim() : '';
     if (!senderName) {
       res.status(400).json({ accepted: false, error: 'Please enter your name.' });
       return;
     }
-    if (!rawMsg.trim() || rawMsg.length > 90) {
+    if (!normalizedInput || normalizedInput.length > 90) {
       res.status(400).json({
         accepted: false,
         error: 'Message must be between 1 and 90 characters.',
       });
       return;
     }
+    const rawMsg = safeMultiline(normalizedInput, 90);
 
     const gmailAccessToken = safeStr(req.headers['x-gmail-access-token'], 2048) || null;
     const receiptCode = `LMB-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;

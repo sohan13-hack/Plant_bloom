@@ -211,7 +211,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
     setPinStatus({
       ok: res.data.serviceable,
       msg: `${res.data.message} (${res.data.zone}${res.data.stateName ? ` · ${res.data.stateName}` : ''})`,
-      seasonalNote: res.data.seasonalNote,
+      seasonalNote: res.data.seasonalAdvisory || undefined,
       codAvailable: res.data.codAvailable,
     });
   };
@@ -227,7 +227,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setReviewError(up.error);
       return;
     }
-    setRevPhotoUrl(up.photoUrl);
+    setRevPhotoUrl(up.url);
   };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
@@ -296,7 +296,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       return;
     }
     setQBusy(true);
-    const res = await askProductQuestionApi(plant.id, {
+    const res = await askProductQuestionApi({
+      plantId: plant.id,
       authorName: (qName.trim() || 'Plant Shopper').slice(0, 60),
       question: qText.trim(),
     });

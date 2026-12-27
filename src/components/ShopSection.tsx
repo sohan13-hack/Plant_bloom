@@ -4,8 +4,8 @@ import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
-import { Heart, Plus, ShoppingBag, Star } from 'lucide-react';
-import { Plant, PlantCategory } from '../types';
+import { Heart, Megaphone, Plus, ShoppingBag, Star } from 'lucide-react';
+import { Plant, PlantCategory, StoreBanner } from '../types';
 import { formatINR } from '../utils/storage';
 import { searchPlantsFuzzy } from '../utils/search';
 import { PlantMedia } from './BotanicalArt';
@@ -24,7 +24,7 @@ const CATEGORIES: ('All' | PlantCategory)[] = [
   'Seasonal Offers',
 ];
 
-type SortMode = 'featured' | 'price-asc' | 'price-desc' | 'rating' | 'discount';
+type SortMode = 'featured' | 'price-asc' | 'price-desc' | 'rating' | 'stock';
 
 interface TiltCardProps {
   plant: Plant;
@@ -60,7 +60,9 @@ const ProductTiltCard: React.FC<TiltCardProps> = ({
     window.setTimeout(() => setBlooming(false), 500);
   };
 
-  const lowStock = plant.stock <= 8;
+  const outOfStock = plant.stock <= 0;
+  const lowStock = plant.stock > 0 && plant.stock <= 8;
+  const hasRealDiscount = plant.originalPrice > plant.price && plant.discountPct > 0;
 
   return (
     <article
@@ -133,10 +135,16 @@ const ProductTiltCard: React.FC<TiltCardProps> = ({
         <div className="p-4 flex flex-col flex-1 gap-2">
           <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--pb-ink-muted)]">
             <span className="truncate">{plant.category}</span>
-            <span className="flex items-center gap-1 font-semibold text-[var(--pb-ink)] tabular-nums shrink-0">
-              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-              {plant.rating.toFixed(1)}
-            </span>
+            {plant.reviewsCount > 0 ? (
+              <span className="flex items-center gap-1 font-semibold text-[var(--pb-ink)] tabular-nums shrink-0">
+                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                {plant.rating.toFixed(1)} ({plant.reviewsCount})
+              </span>
+            ) : (
+              <span className="text-[11px] font-medium text-[var(--pb-ink-muted)] shrink-0">
+                {plant.difficulty}
+              </span>
+            )}
           </div>
 
           <button
@@ -160,18 +168,24 @@ const ProductTiltCard: React.FC<TiltCardProps> = ({
                 <span className="text-lg font-extrabold text-[var(--pb-ink)]">
                   {formatINR(plant.price)}
                 </span>
-                <span className="text-xs line-through text-[var(--pb-ink-muted)]">
-                  {formatINR(plant.originalPrice)}
-                </span>
+                {hasRealDiscount && (
+                  <span className="text-xs line-through text-[var(--pb-ink-muted)]">
+                    {formatINR(plant.originalPrice)}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[11px] font-semibold text-[var(--color-text-success)] tabular-nums">
-                  {plant.discountPct}% off
-                </span>
-                {lowStock ? (
+                {hasRealDiscount && (
+                  <span className="text-[11px] font-semibold text-[var(--color-text-success)] tabular-nums">
+                    {plant.discountPct}% off ·
+                  </span>
+                )}
+                {outOfStock ? (
+                  <Badge variant="error" label="Out of stock" />
+                ) : lowStock ? (
                   <Badge variant="warning" label={`Only ${plant.stock} left`} />
                 ) : (
-                  <span className="text-[11px] text-[var(--pb-ink-muted)]">· In stock</span>
+                  <span className="text-[11px] text-[var(--pb-ink-muted)]">In stock</span>
                 )}
               </div>
             </div>
@@ -179,8 +193,9 @@ const ProductTiltCard: React.FC<TiltCardProps> = ({
             <Button
               variant="primary"
               size="sm"
+              isDisabled={outOfStock}
               icon={<Plus className="w-3.5 h-3.5" aria-hidden="true" />}
-              label="Add"
+              label={outOfStock ? 'Sold out' : 'Add'}
               onClick={(e) => onAddToCart(plant, e)}
             />
           </div>
@@ -192,6 +207,7 @@ const ProductTiltCard: React.FC<TiltCardProps> = ({
 
 interface ShopSectionProps {
   plants: Plant[];
+  banners?: StoreBanner[];
   isNight: boolean;
   activeCategory: 'All' | PlantCategory;
   onCategoryChange: (c: 'All' | PlantCategory) => void;
@@ -209,6 +225,7 @@ interface ShopSectionProps {
 
 export const ShopSection: React.FC<ShopSectionProps> = ({
   plants,
+  banners = [],
   isNight,
   activeCategory,
   onCategoryChange,
@@ -225,6 +242,8 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
 }) => {
   const [sortMode, setSortMode] = useState<SortMode>('featured');
 
+  const activeBanners = banners.filter((b) => b.active);
+
   const filtered = useMemo(() => {
     let list = query.trim() ? searchPlantsFuzzy(plants, query) : [...plants];
     if (activeCategory !== 'All') {
@@ -239,7 +258,7 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
     if (sortMode === 'price-asc') list.sort((a, b) => a.price - b.price);
     else if (sortMode === 'price-desc') list.sort((a, b) => b.price - a.price);
     else if (sortMode === 'rating') list.sort((a, b) => b.rating - a.rating);
-    else if (sortMode === 'discount') list.sort((a, b) => b.discountPct - a.discountPct);
+    else if (sortMode === 'stock') list.sort((a, b) => b.stock - a.stock);
 
     return list;
   }, [plants, activeCategory, query, filters, sortMode]);
@@ -247,16 +266,55 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
   return (
     <section id="shop" className="py-20 px-4 sm:px-6 lg:px-10">
       <div className="mx-auto max-w-[1380px] space-y-8">
+        {/* Live Storefront Banners (managed from Admin Console) */}
+        {activeBanners.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {activeBanners.map((b) => (
+              <div
+                key={b.slug}
+                className="rounded-2xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] px-4 py-3 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Megaphone
+                    className="w-4 h-4 shrink-0 mt-0.5"
+                    style={{ color: b.accentHex || '#C6FF3D' }}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold truncate">{b.title}</p>
+                    <p className="text-[11px] text-[var(--pb-ink-muted)] truncate">{b.subtitle}</p>
+                  </div>
+                </div>
+                {b.ctaHref && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    label={b.ctaLabel || 'Explore'}
+                    onClick={() => {
+                      if (b.ctaHref.startsWith('#')) {
+                        const target = document.getElementById(b.ctaHref.slice(1));
+                        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      } else {
+                        onCategoryChange('Seasonal Offers');
+                      }
+                    }}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Heading */}
         <div className="text-center max-w-2xl mx-auto space-y-2.5">
           <p className="pb-font-pixel text-[10px] tracking-widest text-[var(--pb-ink-muted)]">
             PLANET BLOOM NURSERY
           </p>
           <h2 className="pb-font-display text-[clamp(2rem,4vw,3.25rem)] font-extrabold leading-tight text-[var(--pb-ink)] [text-wrap:balance]">
-            Shop all 37 green icons
+            Shop all {plants.length} plants &amp; saplings
           </h2>
           <p className="text-sm sm:text-[15px] text-[var(--pb-ink-muted)]">
-            Free moss-wrapped shipping across India above ₹999. Tap any plant to zoom in, check pincode delivery, and pick your pot.
+            Free moss-wrapped shipping across India above ₹999. Tap any plant to zoom in, check pincode delivery, and pick your size &amp; pot.
           </p>
         </div>
 
@@ -302,7 +360,7 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
               <option value="price-asc">Price: Low to High</option>
               <option value="price-desc">Price: High to Low</option>
               <option value="rating">Highest Rated</option>
-              <option value="discount">Biggest Discount</option>
+              <option value="stock">Availability</option>
             </select>
           </div>
         </div>
@@ -318,7 +376,7 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
                 <Button
                   variant="primary"
                   size="md"
-                  label="Show All 37 Plants"
+                  label={`Show All ${plants.length} Plants`}
                   onClick={() => {
                     onQueryChange('');
                     onCategoryChange('All');

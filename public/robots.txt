@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+
+Disallow: /api/
+
+Sitemap: https://plant-bloom.sohanjana2013.workers.dev/sitemap.xml

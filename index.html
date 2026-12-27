@@ -21,12 +21,29 @@
       content="Explore our 3D Plant Care Simulator, shop 37 indoor plants and Bengal orchard trees in INR, and track plant care with Planet Bloom."
     />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://plant-bloom.sohanjana2013.workers.dev/og-preview.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Planet Bloom — Indoor Plants &amp; 3D Care Simulator" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Plant Shop &amp; 3D Care Simulator | Planet Bloom" />
     <meta
       name="twitter:description"
       content="Explore our 3D Plant Care Simulator, shop 37 indoor plants and Bengal orchard trees in INR, and track plant care with Planet Bloom."
     />
+    <meta name="twitter:image" content="https://plant-bloom.sohanjana2013.workers.dev/og-preview.jpg" />
+    <script>
+      // Robust defensive guard against browser extensions attempting to reassign window.fetch
+      try {
+        var _fetch = window.fetch;
+        Object.defineProperty(window, 'fetch', {
+          get: function() { return _fetch; },
+          set: function(v) { _fetch = typeof v === 'function' ? v : _fetch; },
+          configurable: true,
+          enumerable: true
+        });
+      } catch (e) {}
+    </script>
     <script>
       (function () {
         try {

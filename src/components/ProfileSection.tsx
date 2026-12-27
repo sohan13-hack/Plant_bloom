@@ -272,13 +272,16 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       setReturnErr(res.error);
       return;
     }
-    setReturnPhotoUrl(res.photoUrl);
+    setReturnPhotoUrl(res.url);
   };
 
   const handleCancelOrder = async (order: Order) => {
     setCancelBusyId(order.id);
     const idToken = firebaseUser ? await firebaseUser.getIdToken().catch(() => null) : null;
-    const res = await cancelOrderApi(order.id, 'Cancelled by customer before dispatch', idToken, order.guestTrackingToken);
+    const res = await cancelOrderApi(order.id, 'Cancelled by customer before dispatch', {
+      idToken,
+      guestToken: order.guestTrackingToken,
+    });
     setCancelBusyId(null);
     if (!res.ok) {
       onFlash(res.error);
@@ -293,15 +296,17 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     setLookupErr(null);
     setLookupRes(null);
     const idToken = firebaseUser ? await firebaseUser.getIdToken().catch(() => null) : null;
-    const res = await lookupOrderApi(lookupCode.trim().toUpperCase(), undefined, idToken);
+    const res = await lookupOrderApi(lookupCode.trim().toUpperCase(), { idToken });
     if (!res.ok) {
       setLookupErr(res.error);
       return;
     }
+    const orderStatus = String(res.order.status || 'Processing');
+    const orderStage = Number(res.order.stage ?? 0);
     setLookupRes({
-      status: res.order.status,
-      stageLabel: res.order.status === 'Cancelled' ? 'Cancelled' : STAGE_LABELS[res.order.stage] || 'Processing',
-      total: res.order.total,
+      status: orderStatus,
+      stageLabel: orderStatus === 'Cancelled' ? 'Cancelled' : STAGE_LABELS[orderStage] || 'Processing',
+      total: Number(res.order.total ?? 0),
     });
   };
 
