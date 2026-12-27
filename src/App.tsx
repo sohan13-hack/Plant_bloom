@@ -31,6 +31,29 @@ import { PlantDoctor } from './components/PlantDoctor';
 import { FeedbackSection } from './components/FeedbackSection';
 import { RetroTaskbar } from './components/RetroTaskbar';
 import { ChatHelper } from './components/ChatHelper';
+import { useFirebase } from './components/FirebaseProvider';
+import {
+  addWishlistCloud,
+  advanceOrderStageCloud,
+  createFeedbackCloud,
+  createTicketCloud,
+  deleteCartItem,
+  deleteGardenPlantCloud,
+  deleteReminderCloud,
+  deleteSavedItem,
+  loadPublicFeedback,
+  loadUserCloudData,
+  placeOrderCloud,
+  removeWishlistCloud,
+  seedGuestDataToCloud,
+  syncCartItem,
+  syncGardenPlant,
+  syncReminder,
+  syncSavedItem,
+  toggleReminderCloud,
+  updateGardenPlantWatered,
+  upsertUserProfile,
+} from './utils/cloudSync';
 import {
   DewdropMiniGame,
   DraggableWindow,
@@ -78,6 +101,8 @@ const INITIAL_WINDOWS: Record<WindowId, WindowState> = {
 };
 
 export default function App() {
+  const { authReady, firebaseUser, authBusy, authError, signInWithGoogle, signOutUser, clearAuthError } =
+    useFirebase();
   const [showLoader, setShowLoader] = useState(true);
   const [isNight, setIsNight] = useState(() => readStorage<boolean>('pb_night', false));
   const [muted, setMuted] = useState(() => readStorage<boolean>('pb_muted', false));
@@ -155,6 +180,86 @@ export default function App() {
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
   }, []);
 
+  // Surface Firebase auth errors via toast
+  useEffect(() => {
+    if (authError) {
+      flashToast(authError);
+      clearAuthError();
+    }
+  }, [authError, flashToast, clearAuthError]);
+
+  // Load public non-PII community feedback once on boot
+  useEffect(() => {
+    let active = true;
+    loadPublicFeedback()
+      .then((remote) => {
+        if (!active || remote.length === 0) return;
+        setFeedbacks(remote);
+      })
+      .catch(() => {
+        // Fallback keeps local cached feedback notes
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Sync user account & cloud data when Firebase Auth resolves
+  const syncedUidRef = useRef<string | null>(null);
+  const localSnapshotRef = useRef({ cart, saved, wishlist, garden, reminders });
+  localSnapshotRef.current = { cart, saved, wishlist, garden, reminders };
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!firebaseUser) {
+      syncedUidRef.current = null;
+      return;
+    }
+    const uid = firebaseUser.uid;
+    if (syncedUidRef.current === uid) return;
+    syncedUidRef.current = uid;
+
+    let active = true;
+    const syncAccount = async () => {
+      try {
+        await upsertUserProfile(firebaseUser);
+        const bundle = await loadUserCloudData(uid);
+        if (!active) return;
+
+        setUser({
+          name: firebaseUser.displayName || 'Plant Lover',
+          email: firebaseUser.email || 'user@planetbloom.in',
+          city: 'Raghurampur, West Bengal',
+        });
+
+        if (bundle.isNewAccount) {
+          await seedGuestDataToCloud(uid, localSnapshotRef.current);
+        } else {
+          setCart(bundle.cart);
+          setSaved(bundle.saved);
+          setWishlist(bundle.wishlist);
+          if (bundle.garden.length > 0) setGarden(bundle.garden);
+          if (bundle.reminders.length > 0) setReminders(bundle.reminders);
+          setOrders(bundle.orders);
+          setTickets(bundle.tickets);
+        }
+        flashToast(`Cloud synced for ${firebaseUser.displayName || 'your account'}!`);
+      } catch {
+        if (active) flashToast('Signed in — cloud sync will retry on your next action.');
+      }
+    };
+    void syncAccount();
+    return () => {
+      active = false;
+    };
+  }, [authReady, firebaseUser, flashToast]);
+
+  const handleGoogleSignIn = useCallback(async (): Promise<boolean> => {
+    audioEngine.playClick();
+    const u = await signInWithGoogle();
+    return Boolean(u);
+  }, [signInWithGoogle]);
+
   const spawnConfetti = useCallback((x: number, y: number) => {
     const colors = ['#C6FF3D', '#FF7FA8', '#C8B6FF', '#4BA356', '#FFD166'];
     const burst: ConfettiLeaf[] = Array.from({ length: 18 }, (_, i) => {
@@ -198,28 +303,45 @@ export default function App() {
       audioEngine.playDrop();
       launchFlyToPot(e, plant.palette.accent);
       const unitPrice = plant.price + extra;
+      let nextItem: CartItem = { plantId: plant.id, quantity: 1, potStyle, unitPrice };
       setCart((prev) => {
         const idx = prev.findIndex((i) => i.plantId === plant.id && i.potStyle === potStyle);
         if (idx >= 0) {
           const copy = [...prev];
-          copy[idx] = { ...copy[idx], quantity: copy[idx].quantity + 1 };
+          nextItem = { ...copy[idx], quantity: Math.min(50, copy[idx].quantity + 1) };
+          copy[idx] = nextItem;
           return copy;
         }
-        return [...prev, { plantId: plant.id, quantity: 1, potStyle, unitPrice }];
+        return [...prev, nextItem];
       });
+      if (firebaseUser) {
+        void syncCartItem(firebaseUser.uid, nextItem).catch(() => {});
+      }
       flashToast(`Added ${plant.name} (${potStyle}) to your pot!`);
     },
-    [launchFlyToPot, flashToast],
+    [launchFlyToPot, flashToast, firebaseUser],
   );
 
   const handleToggleWishlist = useCallback(
     (plantId: string) => {
       audioEngine.playBloom();
-      setWishlist((prev) =>
-        prev.includes(plantId) ? prev.filter((id) => id !== plantId) : [...prev, plantId],
-      );
+      let added = false;
+      setWishlist((prev) => {
+        if (prev.includes(plantId)) {
+          added = false;
+          return prev.filter((id) => id !== plantId);
+        }
+        added = true;
+        return [...prev, plantId];
+      });
+      if (firebaseUser) {
+        const op = added
+          ? addWishlistCloud(firebaseUser.uid, plantId)
+          : removeWishlistCloud(firebaseUser.uid, plantId);
+        void op.catch(() => {});
+      }
     },
-    [],
+    [firebaseUser],
   );
 
   const handleNavigate = useCallback((sectionId: string) => {
@@ -243,31 +365,31 @@ export default function App() {
   const handleAddToGarden = (plant: Plant, room: RoomType = 'Living Room') => {
     audioEngine.playBloom();
     const gpId = `gp-${Date.now()}`;
-    setGarden((prev) => [
-      {
-        id: gpId,
-        plantId: plant.id,
-        nickname: plant.name,
-        room,
-        addedAt: new Date().toISOString(),
-        lastWateredAt: new Date().toISOString(),
-        waterEveryDays: plant.waterEveryDays,
-        health: 'Thriving',
-        notes: 'Freshly added from Planet Bloom.',
-      },
-      ...prev,
-    ]);
-    setReminders((prev) => [
-      {
-        id: `rem-${Date.now()}`,
-        gardenPlantId: gpId,
-        plantName: plant.name,
-        dueLabel: `In ${plant.waterEveryDays} days`,
-        done: false,
-        type: 'Water',
-      },
-      ...prev,
-    ]);
+    const newPlant: GardenPlant = {
+      id: gpId,
+      plantId: plant.id,
+      nickname: plant.name,
+      room,
+      addedAt: new Date().toISOString(),
+      lastWateredAt: new Date().toISOString(),
+      waterEveryDays: plant.waterEveryDays,
+      health: 'Thriving',
+      notes: 'Freshly added from Planet Bloom.',
+    };
+    const newReminder: CareReminder = {
+      id: `rem-${Date.now()}`,
+      gardenPlantId: gpId,
+      plantName: plant.name,
+      dueLabel: `In ${plant.waterEveryDays} days`,
+      done: false,
+      type: 'Water',
+    };
+    setGarden((prev) => [newPlant, ...prev]);
+    setReminders((prev) => [newReminder, ...prev]);
+    if (firebaseUser) {
+      void syncGardenPlant(firebaseUser.uid, newPlant).catch(() => {});
+      void syncReminder(firebaseUser.uid, newReminder).catch(() => {});
+    }
     flashToast(`${plant.name} added to My Garden!`);
   };
 
@@ -325,8 +447,35 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Zone 3: 1 primary action */}
-        <div className="shrink-0">
+        {/* Zone 3: Sign in / Account + Cart */}
+        <div className="shrink-0 flex items-center gap-2">
+          {firebaseUser ? (
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playClick();
+                void signOutUser().then(() => {
+                  setUser(null);
+                  flashToast('Signed out of cloud sync.');
+                });
+              }}
+              title="Sign out"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] text-xs font-semibold hover:border-lime-neon cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <span className="max-w-[96px] truncate">
+                {(firebaseUser.displayName || 'Account').split(' ')[0]}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => void handleGoogleSignIn()}
+              className="px-3 py-2 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] text-xs font-bold hover:border-lime-neon cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              {authBusy ? 'Signing in…' : 'Sign in'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -382,23 +531,48 @@ export default function App() {
           onAddGardenPlant={handleAddToGarden}
           onWaterGardenPlant={(gpId) => {
             audioEngine.playDrop();
+            const nowIso = new Date().toISOString();
+            const matchedReminders = reminders.filter((r) => r.gardenPlantId === gpId);
             setGarden((prev) =>
-              prev.map((g) => (g.id === gpId ? { ...g, lastWateredAt: new Date().toISOString() } : g)),
+              prev.map((g) => (g.id === gpId ? { ...g, lastWateredAt: nowIso } : g)),
             );
             setReminders((prev) =>
               prev.map((r) => (r.gardenPlantId === gpId ? { ...r, done: true } : r)),
             );
+            if (firebaseUser) {
+              void updateGardenPlantWatered(firebaseUser.uid, gpId, nowIso).catch(() => {});
+              matchedReminders.forEach((r) => {
+                void toggleReminderCloud(firebaseUser.uid, r.id, true).catch(() => {});
+              });
+            }
             flashToast('Watering logged — happy leaves ahead!');
           }}
           onRemoveGardenPlant={(gpId) => {
+            const matchedReminders = reminders.filter((r) => r.gardenPlantId === gpId);
             setGarden((prev) => prev.filter((g) => g.id !== gpId));
             setReminders((prev) => prev.filter((r) => r.gardenPlantId !== gpId));
+            if (firebaseUser) {
+              void deleteGardenPlantCloud(firebaseUser.uid, gpId).catch(() => {});
+              matchedReminders.forEach((r) => {
+                void deleteReminderCloud(firebaseUser.uid, r.id).catch(() => {});
+              });
+            }
           }}
           onToggleReminder={(remId) => {
             audioEngine.playClick();
+            let nextDone = true;
             setReminders((prev) =>
-              prev.map((r) => (r.id === remId ? { ...r, done: !r.done } : r)),
+              prev.map((r) => {
+                if (r.id === remId) {
+                  nextDone = !r.done;
+                  return { ...r, done: nextDone };
+                }
+                return r;
+              }),
             );
+            if (firebaseUser) {
+              void toggleReminderCloud(firebaseUser.uid, remId, nextDone).catch(() => {});
+            }
           }}
           onAddToCart={(plant, e) => handleAddToCart(plant, e)}
           onInspectPlant={(p) => setInspectedPlant(p)}
@@ -422,14 +596,27 @@ export default function App() {
         <FeedbackSection
           feedbacks={feedbacks}
           tickets={tickets}
+          isCloudSignedIn={Boolean(firebaseUser)}
           onSubmitFeedback={(entry, x, y) => {
             audioEngine.playBloom();
             spawnConfetti(x, y);
             setFeedbacks((prev) => [entry, ...prev]);
+            if (firebaseUser) {
+              void createFeedbackCloud(
+                firebaseUser.uid,
+                firebaseUser.displayName || 'Plant Lover',
+                entry,
+              ).catch(() => {
+                flashToast('Saved locally — sign in with a verified email to publish.');
+              });
+            }
           }}
           onSubmitTicket={(ticket) => {
             audioEngine.playPop();
             setTickets((prev) => [ticket, ...prev]);
+            if (firebaseUser) {
+              void createTicketCloud(firebaseUser.uid, ticket).catch(() => {});
+            }
             flashToast(`Support ticket ${ticket.ticketNumber} created!`);
           }}
         />
@@ -445,9 +632,20 @@ export default function App() {
             <p className="font-medium text-[var(--pb-ink)]/85">
               Nursery Address: QQQP+78F Raghurampur, West Bengal
             </p>
+            <p>
+              Live Site:{' '}
+              <a
+                href="https://plant-bloom.sohanjana2013.workers.dev"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-[var(--pb-ink)] hover:text-forest-700 dark:hover:text-lime-neon focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-neon rounded"
+              >
+                plant-bloom.sohanjana2013.workers.dev
+              </a>
+            </p>
           </div>
           <p>
-            Prices in INR · Demo checkout & localStorage persistence · Tap START 🌱 for Dewdrop Mini-Game
+            Prices in INR · {firebaseUser ? 'Synced to your Planet Bloom cloud account' : 'Sign in for cloud sync'} · Tap START 🌱 for Dewdrop Mini-Game
           </p>
         </div>
       </footer>
@@ -483,19 +681,30 @@ export default function App() {
         onClose={() => setCartOpen(false)}
         onUpdateQty={(plantId, potStyle, delta) => {
           audioEngine.playClick();
+          let updated: CartItem | null = null;
           setCart((prev) =>
             prev
-              .map((item) =>
-                item.plantId === plantId && item.potStyle === potStyle
-                  ? { ...item, quantity: item.quantity + delta }
-                  : item,
-              )
+              .map((item) => {
+                if (item.plantId === plantId && item.potStyle === potStyle) {
+                  const nextQty = item.quantity + delta;
+                  updated = nextQty > 0 ? { ...item, quantity: Math.min(50, nextQty) } : null;
+                  return { ...item, quantity: nextQty };
+                }
+                return item;
+              })
               .filter((item) => item.quantity > 0),
           );
+          if (firebaseUser) {
+            if (updated) void syncCartItem(firebaseUser.uid, updated).catch(() => {});
+            else void deleteCartItem(firebaseUser.uid, plantId, potStyle).catch(() => {});
+          }
         }}
         onRemoveItem={(plantId, potStyle) => {
           audioEngine.playPop();
           setCart((prev) => prev.filter((i) => !(i.plantId === plantId && i.potStyle === potStyle)));
+          if (firebaseUser) {
+            void deleteCartItem(firebaseUser.uid, plantId, potStyle).catch(() => {});
+          }
         }}
         onSaveForLater={(item) => {
           setCart((prev) =>
@@ -506,6 +715,10 @@ export default function App() {
               ? prev
               : [{ plantId: item.plantId, potStyle: item.potStyle }, ...prev],
           );
+          if (firebaseUser) {
+            void deleteCartItem(firebaseUser.uid, item.plantId, item.potStyle).catch(() => {});
+            void syncSavedItem(firebaseUser.uid, { plantId: item.plantId, potStyle: item.potStyle }).catch(() => {});
+          }
           flashToast('Saved for later!');
         }}
         onMoveToCart={(sItem) => {
@@ -514,26 +727,58 @@ export default function App() {
           setSaved((prev) =>
             prev.filter((s) => !(s.plantId === sItem.plantId && s.potStyle === sItem.potStyle)),
           );
+          if (firebaseUser) {
+            void deleteSavedItem(firebaseUser.uid, sItem.plantId, sItem.potStyle).catch(() => {});
+          }
         }}
-        onRemoveSaved={(sItem) =>
+        onRemoveSaved={(sItem) => {
           setSaved((prev) =>
             prev.filter((s) => !(s.plantId === sItem.plantId && s.potStyle === sItem.potStyle)),
-          )
-        }
+          );
+          if (firebaseUser) {
+            void deleteSavedItem(firebaseUser.uid, sItem.plantId, sItem.potStyle).catch(() => {});
+          }
+        }}
         onLogin={setUser}
-        onLogout={() => setUser(null)}
+        onGoogleSignIn={handleGoogleSignIn}
+        authBusy={authBusy}
+        isCloudSignedIn={Boolean(firebaseUser)}
+        onLogout={() => {
+          if (firebaseUser) void signOutUser();
+          setUser(null);
+        }}
         onPlaceOrder={(order) => {
           audioEngine.playBloom();
           spawnConfetti(window.innerWidth * 0.72, window.innerHeight * 0.3);
-          setOrders((prev) => [order, ...prev]);
+          const itemsSummary = order.items
+            .map((i) => {
+              const p = PLANTS.find((x) => x.id === i.plantId);
+              return `${p?.name || i.plantId} ×${i.quantity}`;
+            })
+            .join(', ')
+            .slice(0, 400);
+          const enriched: Order = {
+            ...order,
+            itemsCount: order.items.reduce((s, i) => s + i.quantity, 0),
+            itemsSummary,
+          };
+          const previousCart = [...cart];
+          setOrders((prev) => [enriched, ...prev]);
           setCart([]);
+          if (firebaseUser) {
+            void placeOrderCloud(firebaseUser.uid, enriched, itemsSummary, previousCart).catch(() => {});
+          }
           flashToast(`Order ${order.id} planted!`);
         }}
         onAdvanceOrderStage={(orderId) => {
           audioEngine.playPop();
+          const current = orders.find((o) => o.id === orderId);
           setOrders((prev) =>
             prev.map((o) => (o.id === orderId ? { ...o, stage: Math.min(4, o.stage + 1) } : o)),
           );
+          if (firebaseUser && current && current.stage < 4) {
+            void advanceOrderStageCloud(firebaseUser.uid, orderId, current.stage).catch(() => {});
+          }
         }}
       />
 

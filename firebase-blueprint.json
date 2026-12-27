@@ -1,0 +1,497 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile isolated under /users/{userId}/private/profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "city", "createdAt", "updatedAt"]
+    },
+    "CartItemDoc": {
+      "title": "CartItemDoc",
+      "description": "A single cart line item belonging to a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "plantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "potStyle": {
+          "type": "string",
+          "enum": ["Terracotta", "Cream Ceramic", "Lavender Stone", "Forest Matte"]
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Between 1 and 50."
+        },
+        "unitPrice": {
+          "type": "number",
+          "description": "Unit price in INR between 1 and 100000."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "plantId", "potStyle", "quantity", "unitPrice", "updatedAt"]
+    },
+    "SavedItemDoc": {
+      "title": "SavedItemDoc",
+      "description": "A plant saved for later in the user's cart drawer.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "plantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "potStyle": {
+          "type": "string",
+          "enum": ["Terracotta", "Cream Ceramic", "Lavender Stone", "Forest Matte"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "plantId", "potStyle", "updatedAt"]
+    },
+    "WishlistItemDoc": {
+      "title": "WishlistItemDoc",
+      "description": "A plant ID wishlisted by the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "plantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "plantId", "createdAt"]
+    },
+    "GardenPlantDoc": {
+      "title": "GardenPlantDoc",
+      "description": "A plant tracked inside the user's My Garden care hub.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "plantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "room": {
+          "type": "string",
+          "enum": ["Living Room", "Bedroom", "Desk", "Balcony", "Kitchen"]
+        },
+        "addedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "lastWateredAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "waterEveryDays": {
+          "type": "integer",
+          "description": "Watering interval in days (1 to 90)."
+        },
+        "health": {
+          "type": "string",
+          "enum": ["Thriving", "Happy", "Thirsty", "Needs Care"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "plantId",
+        "nickname",
+        "room",
+        "addedAt",
+        "lastWateredAt",
+        "waterEveryDays",
+        "health",
+        "notes",
+        "updatedAt"
+      ]
+    },
+    "CareReminderDoc": {
+      "title": "CareReminderDoc",
+      "description": "A care reminder associated with a garden plant.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gardenPlantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "plantName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "dueLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Water", "Mist", "Fertilise", "Rotate"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "gardenPlantId", "plantName", "dueLabel", "done", "type", "updatedAt"]
+    },
+    "OrderDoc": {
+      "title": "OrderDoc",
+      "description": "Private customer order with shipping PII restricted to owner.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "total": {
+          "type": "number"
+        },
+        "discount": {
+          "type": "number"
+        },
+        "couponCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["UPI", "Card", "COD"]
+        },
+        "stage": {
+          "type": "integer",
+          "description": "0 Seed Planted through 4 Bloomed (terminal)."
+        },
+        "itemsCount": {
+          "type": "integer"
+        },
+        "itemsSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "address": {
+          "type": "object",
+          "description": "Shipping address map with fullName, phone, pincode, city, street."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "orderCode",
+        "total",
+        "discount",
+        "couponCode",
+        "paymentMethod",
+        "stage",
+        "itemsCount",
+        "itemsSummary",
+        "address",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderLineItemDoc": {
+      "title": "OrderLineItemDoc",
+      "description": "Immutable line item stored in /users/{userId}/orders/{orderId}/items/{itemId}.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "plantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "potStyle": {
+          "type": "string",
+          "enum": ["Terracotta", "Cream Ceramic", "Lavender Stone", "Forest Matte"]
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "unitPrice": {
+          "type": "number"
+        }
+      },
+      "required": ["userId", "orderId", "plantId", "potStyle", "quantity", "unitPrice"]
+    },
+    "QueryTicketDoc": {
+      "title": "QueryTicketDoc",
+      "description": "Private support query ticket containing user contact PII.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketNumber": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Open", "In Review", "Resolved"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "ticketNumber",
+        "name",
+        "email",
+        "category",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FeedbackDoc": {
+      "title": "FeedbackDoc",
+      "description": "Public non-PII community feedback note.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "rating": {
+          "type": "integer",
+          "description": "1 to 5 stars."
+        },
+        "reaction": {
+          "type": "string",
+          "enum": ["Wilted", "Sprouting", "Leafy", "Budding", "Blooming"]
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "rating",
+        "reaction",
+        "comment",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only private profile document (docId: profile) isolating email and city PII."
+    },
+    "/users/{userId}/cartItems/{itemId}": {
+      "schema": { "$ref": "#/entities/CartItemDoc" },
+      "description": "Owner-only shopping cart line items."
+    },
+    "/users/{userId}/savedItems/{itemId}": {
+      "schema": { "$ref": "#/entities/SavedItemDoc" },
+      "description": "Owner-only saved-for-later cart items."
+    },
+    "/users/{userId}/wishlist/{plantId}": {
+      "schema": { "$ref": "#/entities/WishlistItemDoc" },
+      "description": "Owner-only wishlisted plants."
+    },
+    "/users/{userId}/garden/{gardenId}": {
+      "schema": { "$ref": "#/entities/GardenPlantDoc" },
+      "description": "Owner-only plants tracked in My Garden."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/CareReminderDoc" },
+      "description": "Owner-only care reminders."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderDoc" },
+      "description": "Owner-only orders with terminal stage locking and shipping PII isolation."
+    },
+    "/users/{userId}/orders/{orderId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderLineItemDoc" },
+      "description": "Immutable line items atomically verified against parent order."
+    },
+    "/users/{userId}/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/QueryTicketDoc" },
+      "description": "Owner-only support query tickets containing contact PII."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackDoc" },
+      "description": "Publicly readable non-PII community feedback board; authenticated verified authors create/edit/delete their own notes."
+    }
+  }
+}

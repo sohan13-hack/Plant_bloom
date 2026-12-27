@@ -32,6 +32,9 @@ interface CartDrawerProps {
   onMoveToCart: (savedItem: SavedItem) => void;
   onRemoveSaved: (savedItem: SavedItem) => void;
   onLogin: (user: DemoUser) => void;
+  onGoogleSignIn?: () => Promise<boolean>;
+  authBusy?: boolean;
+  isCloudSignedIn?: boolean;
   onLogout: () => void;
   onPlaceOrder: (order: Order) => void;
   onAdvanceOrderStage: (orderId: string) => void;
@@ -60,6 +63,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onMoveToCart,
   onRemoveSaved,
   onLogin,
+  onGoogleSignIn,
+  authBusy,
+  isCloudSignedIn,
   onLogout,
   onPlaceOrder,
   onAdvanceOrderStage,
@@ -182,7 +188,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 {step === 'cart'
                   ? `Your Plant Pot (${cart.reduce((s, i) => s + i.quantity, 0)})`
                   : step === 'login'
-                    ? 'Demo Sign In'
+                    ? 'Sign In'
                     : step === 'address'
                       ? 'Delivery & Pay'
                       : 'Seed Order Tracker'}
@@ -210,7 +216,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <div className="flex items-center justify-between text-xs bg-[var(--pb-surface-muted)]/60 rounded-xl px-3.5 py-2">
                   <span className="flex items-center gap-1.5 font-medium">
                     <UserCheck className="w-4 h-4 text-forest-700 dark:text-lime-neon" />
-                    Signed in as {user.name}
+                    {isCloudSignedIn ? `Synced as ${user.name}` : `Signed in as ${user.name}`}
                   </span>
                   <button type="button" onClick={onLogout} className="underline text-[var(--pb-ink-muted)] cursor-pointer">
                     Sign out
@@ -421,8 +427,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           {step === 'login' && (
             <div className="space-y-4">
               <p className="text-xs text-[var(--pb-ink-muted)] leading-relaxed">
-                This is a demo storefront checkout — no real account password or payment is needed!
+                Sign in with Google to save your cart, wishlist, garden tracker, and orders across devices.
               </p>
+              {onGoogleSignIn && (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={async () => {
+                    const ok = await onGoogleSignIn();
+                    if (ok) setStep('address');
+                  }}
+                  className="w-full py-3 rounded-xl bg-lime-neon text-forest-950 font-extrabold text-sm cursor-pointer hover:brightness-95 disabled:opacity-60"
+                >
+                  {authBusy ? 'Signing in…' : 'Continue with Google'}
+                </button>
+              )}
+              <div className="text-center text-[11px] text-[var(--pb-ink-muted)]">or continue with a guest checkout</div>
               <button
                 type="button"
                 onClick={() => {
@@ -431,9 +451,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   setAddress((a) => ({ ...a, fullName: demo.name, city: demo.city }));
                   setStep('address');
                 }}
-                className="w-full py-3 rounded-xl bg-lime-neon text-forest-950 font-bold text-sm cursor-pointer"
+                className="w-full py-2.5 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-bg)] text-[var(--pb-ink)] font-bold text-xs cursor-pointer hover:border-lime-neon"
               >
-                Continue as Demo User (Maya Sharma)
+                Continue as Guest (Maya Sharma)
               </button>
               <div className="text-center text-[11px] text-[var(--pb-ink-muted)]">or enter your name</div>
               <form

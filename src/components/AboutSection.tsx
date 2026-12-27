@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, MapPin, Sprout, Sun, Trees } from 'lucide-react';
+import { ArrowRight, ExternalLink, MapPin, Sprout, Sun, Trees } from 'lucide-react';
 
 interface AboutSectionProps {
   onExploreShop: () => void;
@@ -141,6 +141,15 @@ export const AboutSection: React.FC<AboutSectionProps> = ({
               >
                 Contact Sohan&apos;s Nursery
               </button>
+              <a
+                href="https://plant-bloom.sohanjana2013.workers.dev"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-5 py-3 rounded-xl border border-[var(--pb-border)] bg-[var(--pb-surface-solid)] text-[var(--pb-ink)] font-semibold text-sm inline-flex items-center gap-2 hover:border-lime-neon focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-neon whitespace-nowrap"
+              >
+                Visit Live Site
+                <ExternalLink className="w-4 h-4" />
+              </a>
             </div>
           </div>
         </div>

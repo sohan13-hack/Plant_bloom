@@ -287,8 +287,11 @@ export const OrdersWindowBody: React.FC<{ orders: Order[] }> = ({ orders }) => {
             <span>{formatINR(o.total)}</span>
           </div>
           <p className="text-[var(--pb-ink-muted)]">
-            {o.items.length} item(s) · {stageLabels[o.stage]} · {o.address.city}
+            {o.itemsCount ?? o.items.length} item(s) · {stageLabels[o.stage]} · {o.address.city}
           </p>
+          {o.itemsSummary && (
+            <p className="text-[11px] text-[var(--pb-ink-muted)] truncate">{o.itemsSummary}</p>
+          )}
         </div>
       ))}
     </div>

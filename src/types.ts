@@ -144,6 +144,8 @@ export interface Order {
   id: string;
   createdAt: string;
   items: CartItem[];
+  itemsCount?: number;
+  itemsSummary?: string;
   total: number;
   discount: number;
   couponCode: string | null;

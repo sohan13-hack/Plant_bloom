@@ -6,6 +6,7 @@ import { FeedbackEntry, QueryTicket } from '../types';
 interface FeedbackSectionProps {
   feedbacks: FeedbackEntry[];
   tickets: QueryTicket[];
+  isCloudSignedIn?: boolean;
   onSubmitFeedback: (entry: FeedbackEntry, x: number, y: number) => void;
   onSubmitTicket: (ticket: QueryTicket) => void;
 }
@@ -21,6 +22,7 @@ const REACTIONS = [
 export const FeedbackSection: React.FC<FeedbackSectionProps> = ({
   feedbacks,
   tickets,
+  isCloudSignedIn,
   onSubmitFeedback,
   onSubmitTicket,
 }) => {
@@ -66,7 +68,7 @@ export const FeedbackSection: React.FC<FeedbackSectionProps> = ({
       category: qCat,
       message: qMsg.trim(),
       createdAt: new Date().toLocaleDateString('en-IN'),
-      status: 'Logged locally',
+      status: isCloudSignedIn ? 'Open' : 'Logged locally',
     };
     onSubmitTicket(t);
     setLatestTicket(t);
@@ -200,7 +202,9 @@ export const FeedbackSection: React.FC<FeedbackSectionProps> = ({
                 Ask a Plant Query
               </h3>
               <p className="text-xs text-[var(--pb-ink-muted)] mt-0.5">
-                Submit a question and get an instant support ticket number saved locally.
+                {isCloudSignedIn
+                  ? 'Submit a question — saved securely to your account.'
+                  : 'Submit a question and get an instant support ticket number.'}
               </p>
               <p className="text-xs font-semibold text-[var(--pb-ink)] mt-2">
                 Address: QQQP+78F Raghurampur, West Bengal
